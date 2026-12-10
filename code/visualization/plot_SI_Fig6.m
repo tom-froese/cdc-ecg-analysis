@@ -45,7 +45,7 @@ function plot_SI_Fig6()
     col_sd   = [0.55 0.00 0.15];   % crimson — patients (sudden death) (QTDB only)
 
     %% ================================================================
-    %  FIGURE SETUP — Nature Aging formatting
+    %  FIGURE SETUP — Publication formatting
     %  ================================================================
     %  120 mm width, stacked two-panel layout.
 

@@ -6,18 +6,26 @@
 *.mltbx
 *.mat
 
-# Data - raw databases (download from PhysioNet)
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Data - raw databases (download from PhysioNet / Zenodo)
 data/raw/
 
-# Large preprocessed CSVs (hosted on Zenodo)
-# Small CSVs (< 1 MB) can be committed directly
+# Large preprocessed CSVs (hosted on Zenodo: https://doi.org/10.5281/zenodo.19246122)
+# Small CSVs (< 1 MB) are committed directly in data/preprocessed/
 data/preprocessed/ptbxl_beats.csv
 data/preprocessed/fantasia_beats.csv
 data/preprocessed/autonomic_aging_beats.csv
 data/preprocessed/code15_beats.csv
 data/preprocessed/code15_exams.csv
+data/preprocessed/wfdb_fiducial_qt_jt_subjects.csv
+data/preprocessed/code15_all_345779_exams_12lead.csv
 
-# Results - generated outputs (reproducible from code)
+# Local staging & generated outputs (reproducible from code)
+zenodo_v1.1_staging/
 results/figures/
 results/
 

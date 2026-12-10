@@ -26,7 +26,7 @@ run(setup_script);
 
 fprintf('\n');
 fprintf('============================================================\n');
-fprintf('CDC-ECG ANALYSIS — REPRODUCING NATURE AGING PAPER\n');
+fprintf('CDC-ECG ANALYSIS — REPRODUCING MANUSCRIPT ANALYSES & FIGURES\n');
 fprintf('============================================================\n\n');
 
 paths = config();

@@ -25,7 +25,7 @@ function plot_SI_Fig1()
 %
 % Data source: sex_stratified_results.mat (via analyze_sex_stratified.m)
 %
-% Nature Aging formatting: double-column width (183 mm), bold lowercase
+% Publication formatting: double-column width (183 mm), bold lowercase
 %   panel labels outside axes, 7-pt tick labels.
 %
 % Tom Froese, OIST Embodied Cognitive Science Unit
@@ -59,7 +59,7 @@ function plot_SI_Fig1()
     colors = [col_hc; col_npe; col_pe];
 
     %% ================================================================
-    %  FIGURE SETUP — Nature Aging formatting
+    %  FIGURE SETUP — Publication formatting
     %  ================================================================
 
     fig_w_cm = 18.3;   % double-column width

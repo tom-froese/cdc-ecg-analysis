@@ -21,7 +21,7 @@ function plot_Fig1()
 %
 % Data source: hierarchical_results.mat (via analyze_hierarchical_model.m)
 %
-% Nature Aging formatting: double-column (183 mm), bold lowercase
+% Publication formatting: double-column (183 mm), bold lowercase
 %   panel labels outside axes, 7-pt tick labels, no sgtitle.
 %
 % Tom Froese, OIST Embodied Cognitive Science Unit
@@ -103,19 +103,19 @@ function plot_Fig1()
     %% ================================================================
     %  FIGURE SETUP
     %  ================================================================
-    %  Nature Aging double-column width: 183 mm.
+    %  Publication double-column width: 183 mm.
     %  Two panels, slightly taller for clean bottom-legend space.
 
     fig_w_cm = 18.3;
-    fig_h_cm = 9.0;   % ← increased for breathing room below panel (a)
+    fig_h_cm = 8.4;
 
     fig = figure('Color', 'w', 'Units', 'centimeters', ...
         'Position', [2 5 fig_w_cm fig_h_cm]);
 
-    % Font sizes (increased for better readability)
-    ax_fs    = 8;    % tick labels
-    lab_fs   = 9;    % axis labels
-    panel_fs = 11;   % panel labels (a, b)
+    % Font sizes
+    ax_fs    = 7.0;  % tick labels
+    lab_fs   = 8.0;  % axis labels
+    panel_fs = 10.5; % panel labels (a, b, c)
 
     % Scatter aesthetics
     alpha_dot = 0.08;
@@ -129,7 +129,7 @@ function plot_Fig1()
     %  PANEL (a): ΔCDC from optimal (1/e) vs Age
     %  ================================================================
 
-    ax1 = subplot(1, 2, 1);
+    ax1 = subplot(1, 3, 1);
     hold on; box on;
 
     % Individual scatter — back-to-front so HC visible on top
@@ -145,7 +145,7 @@ function plot_Fig1()
 
     % Reference line at ΔCDC = 0 (CDC = 1/e)
     yline(0, 'k--', 'LineWidth', 1.0, 'HandleVisibility', 'off');
-    text(age_lim(2) - 1, -0.008, 'Optimal (1/\ite\rm)', ...
+    text(age_lim(2) - 1, -0.008, '1/\ite reference', ...
         'FontSize', ax_fs, 'Color', [0.3 0.3 0.3], ...
         'HorizontalAlignment', 'right', 'VerticalAlignment', 'top');
 
@@ -171,10 +171,11 @@ function plot_Fig1()
     set(ax1, 'FontSize', ax_fs, 'LineWidth', 0.5, ...
         'TickDir', 'out', 'TickLength', [0.02 0.02]);
 
-    % Legend moved to bottom of panel (a) – does not occlude lines
+    % Legend at bottom of panel (a)
     leg1 = legend(h_lines, labels_a, 'Location', 'southwest', ...
-        'FontSize', ax_fs - 1, 'Box', 'on');
-    set(leg1, 'Color', 'w', 'EdgeColor', 'k', 'FontSize', ax_fs - 1);
+        'FontSize', 5.8, 'Box', 'on');
+    set(leg1, 'Color', 'w', 'EdgeColor', 'k', 'FontSize', 5.8);
+    leg1.ItemTokenSize = [9 6];
 
     text(-0.14, 1.08, '\bfa', 'Units', 'normalized', ...
         'FontSize', panel_fs, 'FontWeight', 'bold', ...
@@ -183,10 +184,10 @@ function plot_Fig1()
     hold off;
 
     %% ================================================================
-    %  PANEL (b): Diastolic duration (ms) vs Age
+    %  PANEL (b): Electrical diastole, RR - RT (ms) vs Age
     %  ================================================================
 
-    ax2 = subplot(1, 2, 2);
+    ax2 = subplot(1, 3, 2);
     hold on; box on;
 
     % Individual scatter
@@ -222,16 +223,60 @@ function plot_Fig1()
 
     xlim(age_lim);
     xlabel('Age (years)', 'FontSize', lab_fs);
-    ylabel('Diastolic duration (ms)', 'FontSize', lab_fs);
+    ylabel('Electrical diastole, RR - RT (ms)', 'FontSize', lab_fs);
     set(ax2, 'FontSize', ax_fs, 'LineWidth', 0.5, ...
         'TickDir', 'out', 'TickLength', [0.02 0.02]);
 
     leg2 = legend(h_lines2, labels_b, ...
-        'Location', 'northeast', 'FontSize', ax_fs - 0.5, 'Box', 'off');
-    leg2.ItemTokenSize = [12 8];
+        'Location', 'northeast', 'FontSize', 5.8, 'Box', 'off');
+    leg2.ItemTokenSize = [9 6];
 
     % Panel label
-    text(-0.14, 1.08, '\bfb', 'Units', 'normalized', ...
+    text(-0.18, 1.08, '\bfb', 'Units', 'normalized', ...
+        'FontSize', panel_fs, 'FontWeight', 'bold', ...
+        'VerticalAlignment', 'top');
+
+    hold off;
+
+    %% ================================================================
+    %  PANEL (c): Heart rate (bpm) vs Age
+    %  ================================================================
+
+    ax3 = subplot(1, 3, 3);
+    hold on; box on;
+
+    scatter(D.Age(is_pe), D.HR(is_pe), dot_size, ...
+        col_pe, 'filled', 'MarkerFaceAlpha', alpha_dot, ...
+        'HandleVisibility', 'off');
+    scatter(D.Age(is_npe), D.HR(is_npe), dot_size, ...
+        col_npe, 'filled', 'MarkerFaceAlpha', alpha_dot, ...
+        'HandleVisibility', 'off');
+    scatter(D.Age(is_hc), D.HR(is_hc), dot_size, ...
+        col_hc, 'filled', 'MarkerFaceAlpha', alpha_dot * 2.5, ...
+        'HandleVisibility', 'off');
+
+    h_lines3 = gobjects(3, 1);
+    for g = 1:3
+        mask = masks{g};
+        mdl = fitlm(D.Age(mask), D.HR(mask));
+        [yfit, ci] = predict(mdl, xfit, 'Alpha', 0.05);
+
+        fill([xfit; flipud(xfit)], [ci(:,1); flipud(ci(:,2))], ...
+            colors(g,:), 'FaceAlpha', 0.12, 'EdgeColor', 'none', ...
+            'HandleVisibility', 'off');
+
+        h_lines3(g) = plot(xfit, yfit, '-', 'Color', colors(g,:) * 0.8, ...
+            'LineWidth', 2.0);
+    end
+
+    xlim(age_lim);
+    ylim([35 145]);
+    xlabel('Age (years)', 'FontSize', lab_fs);
+    ylabel('Heart rate (bpm)', 'FontSize', lab_fs);
+    set(ax3, 'FontSize', ax_fs, 'LineWidth', 0.5, ...
+        'TickDir', 'out', 'TickLength', [0.02 0.02]);
+
+    text(-0.18, 1.08, '\bfc', 'Units', 'normalized', ...
         'FontSize', panel_fs, 'FontWeight', 'bold', ...
         'VerticalAlignment', 'top');
 
@@ -241,9 +286,9 @@ function plot_Fig1()
     %  LAYOUT AND SAVE
     %  ================================================================
 
-    % Adjusted positions: more vertical space below panel (a) for legend
-    set(ax1, 'Position', [0.085 0.165 0.395 0.715]);
-    set(ax2, 'Position', [0.56  0.165 0.395 0.715]);
+    set(ax1, 'Position', [0.070 0.165 0.260 0.725]);
+    set(ax2, 'Position', [0.395 0.165 0.255 0.725]);
+    set(ax3, 'Position', [0.715 0.165 0.255 0.725]);
 
     out_pdf = fullfile(paths.figures, 'Fig1_cdc_aging.pdf');
     out_png = fullfile(paths.figures, 'Fig1_cdc_aging.png');

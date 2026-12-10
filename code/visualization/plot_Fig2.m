@@ -9,7 +9,7 @@ function plot_Fig2()
 % Data source: age_stratified_mortality_results.mat
 %   (via analyze_age_stratified_mortality.m)
 %
-% Nature Aging formatting: 1.5-column width (120 mm), bold lowercase
+% Publication formatting: 1.5-column width (120 mm), bold lowercase
 %   panel label, 7-pt tick labels, Wald 95% CI error bars.
 %
 % Tom Froese, OIST Embodied Cognitive Science Unit

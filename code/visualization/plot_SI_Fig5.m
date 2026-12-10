@@ -10,7 +10,7 @@ function plot_SI_Fig5()
 %
 % Data source: validation_results.mat (via analyze_gold_standard_validation.m)
 %
-% Nature Aging formatting: double-column (183 mm), bold lowercase
+% Publication formatting: double-column (183 mm), bold lowercase
 %   panel labels outside axes, 7-pt tick labels, no sgtitle.
 %
 % Figure export uses print() with -painters renderer and savefig(),

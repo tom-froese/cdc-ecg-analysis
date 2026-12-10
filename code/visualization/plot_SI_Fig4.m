@@ -17,7 +17,7 @@ function plot_SI_Fig4()
 %
 % Data source: survival_curve_results.mat (via analyze_survival_curves.m)
 %
-% Nature Aging formatting: double-column width (183 mm), bold lowercase
+% Publication formatting: double-column width (183 mm), bold lowercase
 %   panel labels outside axes, 7-pt tick labels, log-log 95% CI bands.
 %
 % Tom Froese, OIST Embodied Cognitive Science Unit
@@ -52,7 +52,7 @@ function plot_SI_Fig4()
     ci_alpha = 0.12;
 
     %% ================================================================
-    %  FIGURE SETUP — Nature Aging formatting
+    %  FIGURE SETUP — Publication formatting
     %  ================================================================
 
     fig_w_cm = 18.3;   % double-column width

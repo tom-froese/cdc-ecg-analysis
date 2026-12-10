@@ -43,7 +43,7 @@ function plot_SI_Fig7()
     col_pe = [0.85 0.25 0.20];   % red   — pathological
 
     %% ================================================================
-    %  FIGURE SETUP — Nature Aging formatting
+    %  FIGURE SETUP — Publication formatting
     %  ================================================================
     %  120 mm width, four-panel stacked layout.
 

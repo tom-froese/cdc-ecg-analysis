@@ -46,7 +46,7 @@ function plot_SI_Fig8()
     mode_pe_d = S.mode_pe - inv_e;
 
     %% ================================================================
-    %  FIGURE SETUP — Nature Aging formatting
+    %  FIGURE SETUP — Publication formatting
     %  ================================================================
     fig_w_cm = 18.3;   % double-column width
     fig_h_cm = 16.0;
