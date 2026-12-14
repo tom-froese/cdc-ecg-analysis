@@ -120,7 +120,7 @@ function plot_SI_Fig3()
 
     xlim(age_lim);
     xlabel('Age (years)', 'FontSize', lab_fs);
-    ylabel('Electrical systole, RT (ms)', 'FontSize', lab_fs);
+    ylabel('RT interval (ms)', 'FontSize', lab_fs);
     set(ax1, 'FontSize', ax_fs, 'LineWidth', 0.5, ...
         'TickDir', 'out', 'TickLength', [0.02 0.02]);
 

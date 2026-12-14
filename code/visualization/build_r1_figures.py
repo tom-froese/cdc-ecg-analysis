@@ -2,10 +2,10 @@
 """
 Generate all updated & extended publication figures for the Cardiac Duty Cycle study:
   - Fig1.pdf     (3-panel aging trajectories: ΔCDC, Electrical diastole RR−RT, and Heart rate vs Age)
-  - Fig2.pdf     (2-panel mortality: age-decade |CDC−1/e| tertiles + continuous RCS hazard curve)
+  - Fig2.pdf     (2-panel mortality: adult age-stratum |CDC−1/e| tertiles + continuous RCS hazard curve)
   - Fig3.pdf     (4-panel main figure: HC CDC vs RTc/QTc aging dissociation & fiducial comparison)
   - SI_Fig2.pdf  (2-panel CDC-HR empirical crossing across 4 DBs + within-HR-stratum NPE mortality)
-  - SI_Fig3.pdf  (2-panel Electrical systole RT (ms) & RR interval (ms) vs Age)
+  - SI_Fig3.pdf  (2-panel RT interval (ms) & RR interval (ms) vs Age)
   - SI_Fig9.pdf  (4-panel supplementary figure: profile likelihood scan, LODO/rhythm robustness,
                   cross-sectional HC quantile dispersion, and stationary-HR hysteresis check)
   - SI_Fig10.pdf (4-panel supplementary figure: longitudinal within-individual CDC trajectories,
@@ -21,6 +21,8 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
+import sys
 from pathlib import Path
 
 import h5py
@@ -40,9 +42,9 @@ LATEX_FIG_DIR = Path(_ENV_LATEX_DIR) if _ENV_LATEX_DIR else None
 
 def save_pub_pdf(fig: plt.Figure, out_pdf_name: str, mirror_pdf_name: str, out_png_name: str) -> None:
     FIG_OUT_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(FIG_OUT_DIR / out_pdf_name, format="pdf", dpi=300)
+    fig.savefig(FIG_OUT_DIR / out_pdf_name, format="pdf", dpi=300, metadata={"CreationDate": None})
     if LATEX_FIG_DIR is not None and LATEX_FIG_DIR.exists():
-        fig.savefig(LATEX_FIG_DIR / mirror_pdf_name, format="pdf", dpi=300)
+        shutil.copyfile(FIG_OUT_DIR / out_pdf_name, LATEX_FIG_DIR / mirror_pdf_name)
     fig.savefig(FIG_OUT_DIR / out_png_name, dpi=300)
 
 INV_E = 1.0 / math.e
@@ -91,17 +93,40 @@ def ols_band(x: np.ndarray, y: np.ndarray, xgrid: np.ndarray):
 # FIGURE 1: 3-PANEL AGING TRAJECTORIES (ΔCDC, ELECTRICAL DIASTOLE, HEART RATE)
 # ============================================================================
 
-def build_fig1() -> None:
-    df = pd.read_csv(RESULTS_DIR / "hierarchical_subject_data.csv")
-    with h5py.File(RESULTS_DIR / "hierarchical_results.mat", "r") as f:
-        modes = f["group_modes"][:].ravel()
-        cis = f["group_mode_cis"][:].T  # shape (3, 2)
-
+def load_aging_cohort(receipts: dict) -> pd.DataFrame:
+    """Reuse the analysis filters and measured RT medians for Figures 1 and S3."""
+    sys.path.insert(0, str(REPO_ROOT / "code" / "analysis"))
+    try:
+        from run_r1_revisions import aggregate_beats_to_subjects
+    finally:
+        sys.path.pop(0)
+    subjects = []
+    for stem, label, options in [
+        ("ludb", "LUDB", {"apply_filters": False}),
+        ("ptb", "PTB", {}),
+        ("ptbxl", "PTB-XL", {"group_mode": "clinical", "clamp_age": (300, 90)}),
+        ("fantasia", "Fantasia", {"group_mode": "healthy_only"}),
+        ("autonomic_aging", "AutonomicAging", {"group_mode": "healthy_only"}),
+    ]:
+        beats = pd.read_csv(REPO_ROOT / "data" / "preprocessed" / f"{stem}_beats.csv")
+        cohort, _ = aggregate_beats_to_subjects(beats, label, **options)
+        subjects.append(cohort[["Group", "Age", "CDC", "RT_ms", "RR_ms", "HR", "Dias_ms"]])
+    df = pd.concat(subjects, ignore_index=True)
     df["delta_CDC"] = df["CDC"] - INV_E
-    df["RR_ms"] = 60000.0 / df["HR"]
-    df["Dias_ms"] = df["RR_ms"] * (1.0 - df["CDC"])
+    # Stop if either figure would plot slopes different from the manuscript's.
+    trajectories = receipts["ws0_and_ws3_aging_lmm"]["ols_group_trajectories"]
+    for group, rows in df.groupby("Group"):
+        for metric in ("CDC", "RT_ms", "RR_ms", "HR", "Dias_ms"):
+            fit = trajectories[group][metric]
+            slope = np.polyfit(rows["Age"], rows[metric], 1)[0]
+            if len(rows) != fit["n"] or not np.isclose(slope, fit["slope_per_yr"], atol=1e-10):
+                raise ValueError(f"Age regression mismatch for {group} {metric}")
+    return df
 
-    fig_w, fig_h = cm_to_in(18.3), cm_to_in(8.6)
+
+def build_fig1(receipts: dict, df: pd.DataFrame) -> None:
+    estimates = receipts["ws0_and_ws3_aging_lmm"]["group_distributions"]
+    fig_w, fig_h = cm_to_in(18.3), cm_to_in(9.1)
     fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(fig_w, fig_h))
 
     groups = [
@@ -109,7 +134,6 @@ def build_fig1() -> None:
         ("NonPathECG", "Patients (non-path. ECG)", COL_NPE, 0.07),
         ("PathECG", "Patients (pathological ECG)", COL_PE, 0.07),
     ]
-    xgrid = np.linspace(15, 95, 300)
 
     # Back-to-front scatter so HC blue is visible on top
     for g_code, _, col, a_dot in reversed(groups):
@@ -119,15 +143,15 @@ def build_fig1() -> None:
         ax3.scatter(sub["Age"], sub["HR"], s=4, color=col, alpha=a_dot, edgecolors="none", rasterized=True, zorder=2)
 
     ax1.axhline(0.0, color="black", linestyle="--", linewidth=1.0, zorder=3)
-    ax1.text(94.0, -0.005, "1/e reference", fontsize=6.6, color=(0.25, 0.25, 0.25), ha="right", va="top")
+    ax1.text(93.0, -0.008, "1/e", fontsize=7, ha="right", va="top")
 
-    for idx, (g_code, g_disp, col, _) in enumerate(groups):
+    for g_code, g_disp, col, _ in groups:
         sub = df[df["Group"] == g_code]
         n_g = len(sub)
-        m_val, lo_val, hi_val = modes[idx], cis[idx, 0], cis[idx, 1]
-        ci_tag = ", 1/e in CI" if (lo_val <= INV_E <= hi_val) else ""
-        lbl_a = f"{g_disp} (n={n_g:,})\nmode {m_val:.3f} [{lo_val:.3f}, {hi_val:.3f}]{ci_tag}"
-        lbl_bc = f"{g_disp} (n={n_g:,})"
+        xgrid = np.linspace(sub["Age"].min(), sub["Age"].max(), 300)
+        est = estimates[f"{g_code}_{n_g}"]
+        m_val, lo_val, hi_val = est["mode"], est["ci_lo"], est["ci_hi"]
+        lbl_a = f"{g_disp} (n={n_g:,})\nMode {m_val:.3f} [{lo_val:.3f}, {hi_val:.3f}]"
         dark_col = tuple(c * 0.78 for c in col)
 
         ym1, ylo1, yhi1, _ = ols_band(sub["Age"].to_numpy(), sub["delta_CDC"].to_numpy(), xgrid)
@@ -136,33 +160,26 @@ def build_fig1() -> None:
 
         ym2, ylo2, yhi2, _ = ols_band(sub["Age"].to_numpy(), sub["Dias_ms"].to_numpy(), xgrid)
         ax2.fill_between(xgrid, ylo2, yhi2, color=col, alpha=0.14, edgecolor="none", zorder=3)
-        ax2.plot(xgrid, ym2, color=dark_col, linewidth=1.9, label=lbl_bc, zorder=4)
+        ax2.plot(xgrid, ym2, color=dark_col, linewidth=1.9, zorder=4)
 
         ym3, ylo3, yhi3, _ = ols_band(sub["Age"].to_numpy(), sub["HR"].to_numpy(), xgrid)
         ax3.fill_between(xgrid, ylo3, yhi3, color=col, alpha=0.14, edgecolor="none", zorder=3)
-        ax3.plot(xgrid, ym3, color=dark_col, linewidth=1.9, label=lbl_bc, zorder=4)
+        ax3.plot(xgrid, ym3, color=dark_col, linewidth=1.9, zorder=4)
 
-    ax1.set_xlim(15, 95)
-    ax1.set_ylim(-0.085, 0.125)
-    ax1.set_xlabel("Age (years)")
-    ax1.set_ylabel("ΔCDC from 1/e")
-    ax1.legend(loc="lower left", frameon=True, facecolor="white", edgecolor=(0.7, 0.7, 0.7), fontsize=5.3, handlelength=1.1, labelspacing=0.35)
-    ax1.text(-0.18, 1.07, "a", transform=ax1.transAxes, fontsize=11, fontweight="bold", va="top")
-
-    ax2.set_xlim(15, 95)
-    ax2.set_ylim(180, 1120)
-    ax2.set_xlabel("Age (years)")
-    ax2.set_ylabel("Electrical diastole, RR − RT (ms)")
-    ax2.legend(loc="upper right", frameon=False, fontsize=5.6, handlelength=1.1)
-    ax2.text(-0.20, 1.07, "b", transform=ax2.transAxes, fontsize=11, fontweight="bold", va="top")
-
-    ax3.set_xlim(15, 95)
-    ax3.set_ylim(38, 138)
-    ax3.set_xlabel("Age (years)")
-    ax3.set_ylabel("Heart rate (bpm)")
-    ax3.text(-0.18, 1.07, "c", transform=ax3.transAxes, fontsize=11, fontweight="bold", va="top")
-
-    fig.subplots_adjust(left=0.092, right=0.988, bottom=0.16, top=0.91, wspace=0.33)
+    # Include every point, with the legend outside the data area.
+    for panel, letter, label in [
+        (ax1, "a", "ΔCDC from 1/e"),
+        (ax2, "b", "Electrical diastole, RR − RT (ms)"),
+        (ax3, "c", "Heart rate (bpm)"),
+    ]:
+        panel.margins(y=0.045)
+        panel.set_xlim(0, 95)
+        panel.set_xlabel("Age (years)")
+        panel.set_ylabel(label)
+        panel.text(-0.19, 1.08, letter, transform=panel.transAxes, fontsize=11, fontweight="bold", va="top")
+    fig.legend(*ax1.get_legend_handles_labels(), loc="upper center", ncol=3, frameon=False,
+               bbox_to_anchor=(0.52, 1.0), fontsize=7.2, columnspacing=1.6, handlelength=1.6)
+    fig.subplots_adjust(left=0.090, right=0.988, bottom=0.16, top=0.79, wspace=0.39)
     save_pub_pdf(fig, "Fig1_cdc_aging.pdf", "Fig1.pdf", "Fig1_cdc_aging.png")
     plt.close(fig)
     print("  Saved Fig1.pdf")
@@ -180,6 +197,7 @@ def build_fig2(receipts: dict) -> None:
     with h5py.File(RESULTS_DIR / "age_stratified_mortality_results.mat", "r") as f:
         mort_rate = np.array(f["tertile/mort_rate"]).T
         mort_n = np.array(f["tertile/mort_n"]).T
+        mort_d = np.array(f["tertile/mort_d"]).T
 
     x_pos = np.arange(len(age_labels))
     width = 0.25
@@ -205,7 +223,7 @@ def build_fig2(receipts: dict) -> None:
 
     ax1.set_xticks(x_pos)
     ax1.set_xticklabels(age_labels)
-    ax1.set_xlabel("Age group (years)")
+    ax1.set_xlabel(f"Age (years), {int(mort_n.sum()):,} adults, {int(mort_d.sum()):,} deaths", fontsize=7.7)
     ax1.set_ylabel("All-cause mortality (%)")
     ax1.set_ylim(-2.1, 22.8)
     ax1.legend(loc="upper left", frameon=False, handlelength=1.2)
@@ -216,7 +234,6 @@ def build_fig2(receipts: dict) -> None:
     # Panel b: Continuous fully-adjusted restricted-cubic-spline hazard curve vs CDC
     sp = pd.read_csv(RESULTS_DIR / "r1_mortality_spline_curve.csv")
     sp_sub = sp[(sp["CDC"] >= 0.27) & (sp["CDC"] <= 0.58)].copy()
-    hr_at_050 = sp.loc[(sp["CDC"] - 0.50).abs().idxmin()]
 
     ax2.fill_between(sp_sub["CDC"], sp_sub["CI_lo"], sp_sub["CI_hi"], color=COL_PE, alpha=0.16, edgecolor="none", zorder=2)
     ax2.plot(sp_sub["CDC"], sp_sub["HR_vs_1e"], color=(0.70, 0.16, 0.14), linewidth=1.9, label="Adjusted spline HR (95% CI)", zorder=3)
@@ -232,15 +249,14 @@ def build_fig2(receipts: dict) -> None:
     ax2.axvspan(ci_asym[0], ci_asym[1], ymin=0.0, ymax=0.11, color=COL_HC, alpha=0.30, zorder=2)
     ax2.plot([x_asym], [0.83], marker="^", markersize=5.5, color=COL_HC, markeredgecolor="black", markeredgewidth=0.5, zorder=5)
 
-    # Positioned well below top-left legend for zero collision
-    ax2.text(INV_E + 0.004, 2.18, "1/e (0.368)", fontsize=7.0, fontweight="bold", color="black", ha="left", va="top")
+    ax2.text(INV_E + 0.004, 2.18, "1/e (0.368)", fontsize=7.0, fontweight="bold", ha="left", va="top")
     ax2.text(ONE_THIRD - 0.004, 2.18, "1/3\n(0.333)", fontsize=6.6, color=COL_PURPLE, ha="right", va="top")
     ax2.text(
         0.573, 0.80,
-        f"Spline nadir: {nadir_rcs:.3f} (hinge: {x_asym:.3f} [{ci_asym[0]:.3f}, {ci_asym[1]:.3f}])\n"
-        f"HR at CDC = 0.50: {hr_at_050['HR_vs_1e']:.2f} [{hr_at_050['CI_lo']:.2f}, {hr_at_050['CI_hi']:.2f}]\n"
-        f"Adjusted for age, sex, HR & 6 ECG flags",
-        fontsize=6.2, ha="right", va="bottom",
+        f"Spline nadir {nadir_rcs:.3f}\n"
+        f"Free slope change at 0.51\n"
+        f"Hinge {x_asym:.3f} [{ci_asym[0]:.3f}, {ci_asym[1]:.3f}]",
+        fontsize=6.7, ha="right", va="bottom",
         bbox=dict(boxstyle="square,pad=0.26", facecolor="white", edgecolor=(0.75, 0.75, 0.75), linewidth=0.5),
     )
 
@@ -248,7 +264,7 @@ def build_fig2(receipts: dict) -> None:
     ax2.set_ylim(0.75, 2.65)
     ax2.set_xlabel("Cardiac duty cycle, CDC = RT/RR")
     ax2.set_ylabel("Adjusted hazard ratio (ref: CDC = 1/e)")
-    ax2.legend(loc="upper left", frameon=False, handlelength=1.4)
+    ax2.legend(loc="upper right", frameon=False, handlelength=1.4)
     ax2.text(-0.14, 1.06, "b", transform=ax2.transAxes, fontsize=11, fontweight="bold", va="top")
 
     fig.subplots_adjust(left=0.072, right=0.985, bottom=0.18, top=0.91, wspace=0.25)
@@ -275,7 +291,7 @@ def build_fig3(receipts: dict) -> None:
     ax_c = fig.add_axes([0.080, 0.095, 0.345, 0.375])
     ax_d = fig.add_axes([0.620, 0.095, 0.350, 0.375])
 
-    xgrid = np.linspace(15, 92, 200)
+    xgrid = np.linspace(hc["Age"].min(), hc["Age"].max(), 200)
 
     # --- Panel a: CDC = RT/RR across age in Healthy Controls (n = 1,177) ---
     ax_a.scatter(hc["Age"], hc["CDC"], s=8, color=COL_HC, alpha=0.22, edgecolors="none", rasterized=True, zorder=2)
@@ -295,8 +311,8 @@ def build_fig3(receipts: dict) -> None:
         transform=ax_a.transAxes, ha="left", va="top", fontsize=6.4,
         bbox=dict(boxstyle="square,pad=0.25", facecolor="white", edgecolor=(0.75, 0.75, 0.75), linewidth=0.5),
     )
-    ax_a.set_xlim(15, 93)
-    ax_a.set_ylim(0.26, 0.50)
+    ax_a.set_xlim(8, 93)
+    ax_a.set_ylim(0.18, 0.72)
     ax_a.set_xlabel("Age (years)")
     ax_a.set_ylabel("Cardiac duty cycle, CDC = RT/RR")
     ax_a.legend(loc="lower left", frameon=False)
@@ -320,8 +336,8 @@ def build_fig3(receipts: dict) -> None:
         label=f"RTc-Fridericia ({slp['RTc_Frid']['slope_per_dec']:+.1f} ms/dec, p = {slp['RTc_Frid']['p_value']:.1e})",
         zorder=4,
     )
-    ax_b.set_xlim(15, 93)
-    ax_b.set_ylim(280, 445)
+    ax_b.set_xlim(8, 93)
+    ax_b.set_ylim(220, 560)
     ax_b.set_xlabel("Age (years)")
     ax_b.set_ylabel("Rate-corrected RTc duration (ms)")
     ax_b.legend(loc="upper left", frameon=False)
@@ -362,18 +378,18 @@ def build_fig3(receipts: dict) -> None:
         ax_c.scatter(np.full(len(arr), idx_box) + jit, arr, s=4.5, color=c, alpha=0.35, edgecolors="none", zorder=3)
 
     ax_c.axhline(INV_E, color="black", linestyle="--", linewidth=1.1, zorder=2)
-    ax_c.text(5.44, INV_E + 0.004, "1/e", fontsize=7.0, fontweight="bold", ha="right", va="bottom")
+    ax_c.text(0.54, INV_E + 0.005, "1/e", fontsize=7.0, fontweight="bold", ha="left", va="bottom")
     qr_med = float(exp_hc["QR_ms"].median())
-    diff_med = float((exp_hc["QT_RR"] - exp_hc["CDC_RT_RR"]).median())
+    xl = fid.loc[fid["Dataset"] == "PTB-XL", "QR_ms"].dropna()
     ax_c.text(
         0.03, 0.95,
-        f"Expert Q-onset & T-end (LUDB + PTB)\nMedian QR upstroke = {qr_med:.0f} ms (+{diff_med:.3f} ratio)",
+        f"Median QR\nLUDB + PTB HC  {qr_med:.0f} ms\nPTB-XL  {xl.median():.0f} ms",
         transform=ax_c.transAxes, ha="left", va="top", fontsize=6.2,
         bbox=dict(boxstyle="square,pad=0.24", facecolor="white", edgecolor=(0.75, 0.75, 0.75), linewidth=0.5),
     )
     ax_c.set_xticks(pos_c)
     ax_c.set_xticklabels(labels_c, fontsize=6.4)
-    ax_c.set_ylim(0.25, 0.60)
+    ax_c.set_ylim(0.18, 0.72)
     ax_c.set_ylabel("Cycle fraction (interval / RR)")
     ax_c.text(-0.16, 1.07, "c", transform=ax_c.transAxes, fontsize=11, fontweight="bold", va="top")
 
@@ -385,7 +401,8 @@ def build_fig3(receipts: dict) -> None:
         ("RTc-Bazett (ms)", "RTc_Bazett", COL_PE),
         ("RTc-Fridericia (ms)", "RTc_Frid", COL_PE),
         ("RTc-Framingham (ms)", "RTc_Fram", COL_PE),
-        ("Fixed-HR CDC (RT/RR_med)", "CDC_fixed_median_RR", COL_MOD),
+        ("RTc-Hodges (ms)", "RTc_Hodges", COL_PE),
+        ("RT / median HC RR", "CDC_fixed_median_RR", COL_MOD),
         ("Observed CDC (RT/RR)", "CDC", COL_HC),
     ]
     y_idx = np.arange(len(forest_items))[::-1]
@@ -432,7 +449,7 @@ def build_si_fig2() -> None:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(fig_w, fig_h))
 
     # Panel a: CDC vs HR in Healthy Controls (n = 1,177, 4 databases)
-    ax1.scatter(hc["HR"], hc["CDC"], s=6, color=(0.68, 0.68, 0.68), alpha=0.22, edgecolors="none", rasterized=True, zorder=1)
+    ax1.scatter(hc["HR"], hc["CDC"], s=6, color=(0.55, 0.55, 0.55), alpha=0.36, edgecolors="none", rasterized=True, zorder=1)
     hr_edges = np.arange(45, 105, 5)
     centers, means, ses, ns_b = [], [], [], []
     for lo, hi in zip(hr_edges[:-1], hr_edges[1:]):
@@ -449,19 +466,20 @@ def build_si_fig2() -> None:
     ax1.errorbar(centers_arr, means_arr, yerr=ci_arr, fmt="o-", color=(0.14, 0.32, 0.56),
                  markerfacecolor=COL_HC, markeredgecolor=(0.10, 0.25, 0.45), markersize=5.0,
                  linewidth=1.5, capsize=3, zorder=3, label="5-bpm bin mean (95% CI)")
-    xfit = np.linspace(45, 98, 200)
+    xfit = np.linspace(hc["HR"].min(), hc["HR"].max(), 200)
     ax1.plot(xfit, b_int + b_slope * xfit, color=COL_HC, alpha=0.55, linewidth=1.3, zorder=2)
     ax1.axhline(INV_E, color="black", linestyle="--", linewidth=1.1, zorder=2)
-    ax1.text(97.0, INV_E + 0.003, "1/e", ha="right", va="bottom", fontsize=7.0, fontweight="bold")
+    ax1.text(170.0, INV_E + 0.003, "1/e", ha="right", va="bottom", fontsize=7.0, fontweight="bold")
     ax1.plot([hr_opt], [INV_E], marker="*", markersize=10, color=(0.85, 0.22, 0.15), markeredgecolor="black", markeredgewidth=0.6, zorder=5)
-    ax1.plot([hr_opt, hr_opt], [0.26, INV_E], linestyle=":", color=(0.55, 0.15, 0.15), linewidth=1.1, zorder=2)
-    ax1.text(hr_opt + 1.2, 0.295, f"{hr_opt:.1f} bpm\n[{hr_ci[0]:.1f}, {hr_ci[1]:.1f}]",
+    ax1.plot([hr_opt, hr_opt], [0.22, INV_E], linestyle=":", color=(0.55, 0.15, 0.15), linewidth=1.1, zorder=2)
+    ax1.text(hr_opt + 5, 0.282, f"{hr_opt:.1f} bpm\n[{hr_ci[0]:.1f}, {hr_ci[1]:.1f}]",
              fontsize=7.0, fontweight="bold", color=(0.50, 0.10, 0.10), va="top")
     ax1.text(0.97, 0.05, f"R² = {r2_val:.3f}", transform=ax1.transAxes, ha="right", va="bottom", fontsize=7.0, fontweight="bold",
              bbox=dict(boxstyle="square,pad=0.22", facecolor="white", edgecolor=(0.6, 0.6, 0.6), linewidth=0.5))
     ax1.set_title(f"Healthy controls from 4 databases (n = {len(hc):,})", fontsize=8.0)
-    ax1.set_xlim(44, 99)
-    ax1.set_ylim(0.26, 0.48)
+    ax1.legend(loc="upper left", frameon=False, fontsize=6.3)
+    ax1.set_xlim(34, 178)
+    ax1.set_ylim(0.22, 0.70)
     ax1.set_xlabel("Heart rate (bpm)")
     ax1.set_ylabel("Cardiac duty cycle, CDC = RT/RR")
     ax1.text(-0.15, 1.08, "a", transform=ax1.transAxes, fontsize=11, fontweight="bold", va="top")
@@ -514,12 +532,8 @@ def build_si_fig2() -> None:
 # SI FIGURE 3: ELECTRICAL SYSTOLE RT (ms) & RR INTERVAL (ms) vs AGE
 # ============================================================================
 
-def build_si_fig3() -> None:
-    df = pd.read_csv(RESULTS_DIR / "hierarchical_subject_data.csv")
-    df["RR_ms"] = 60000.0 / df["HR"]
-    df["RT_ms"] = df["CDC"] * df["RR_ms"]
-
-    fig_w, fig_h = cm_to_in(18.3), cm_to_in(8.0)
+def build_si_fig3(df: pd.DataFrame) -> None:
+    fig_w, fig_h = cm_to_in(18.3), cm_to_in(8.5)
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(fig_w, fig_h))
 
     groups = [
@@ -527,7 +541,6 @@ def build_si_fig3() -> None:
         ("NonPathECG", "Patients (non-pathological ECG)", COL_NPE, 0.07),
         ("PathECG", "Patients (pathological ECG)", COL_PE, 0.07),
     ]
-    xgrid = np.linspace(15, 95, 300)
 
     for g_code, _, col, a_dot in reversed(groups):
         sub = df[df["Group"] == g_code]
@@ -536,6 +549,7 @@ def build_si_fig3() -> None:
 
     for g_code, g_disp, col, _ in groups:
         sub = df[df["Group"] == g_code]
+        xgrid = np.linspace(sub["Age"].min(), sub["Age"].max(), 300)
         lbl = f"{g_disp} (n = {len(sub):,})"
         dark_col = tuple(c * 0.78 for c in col)
 
@@ -545,23 +559,21 @@ def build_si_fig3() -> None:
 
         ym2, ylo2, yhi2, _ = ols_band(sub["Age"].to_numpy(), sub["RR_ms"].to_numpy(), xgrid)
         ax2.fill_between(xgrid, ylo2, yhi2, color=col, alpha=0.14, edgecolor="none", zorder=3)
-        ax2.plot(xgrid, ym2, color=dark_col, linewidth=1.9, label=lbl, zorder=4)
+        ax2.plot(xgrid, ym2, color=dark_col, linewidth=1.9, zorder=4)
 
-    ax1.set_xlim(15, 95)
-    ax1.set_ylim(150, 610)
+    ax1.set_xlim(0, 95)
     ax1.set_xlabel("Age (years)")
-    ax1.set_ylabel("Electrical systole, RT (ms)")
-    ax1.legend(loc="upper left", frameon=False, fontsize=6.3)
+    ax1.set_ylabel("RT interval (ms)")
+    fig.legend(*ax1.get_legend_handles_labels(), loc="upper center", ncol=3, frameon=False,
+               bbox_to_anchor=(0.51, 1.0), fontsize=6.8, columnspacing=1.2, handlelength=1.3)
     ax1.text(-0.14, 1.07, "a", transform=ax1.transAxes, fontsize=11, fontweight="bold", va="top")
 
-    ax2.set_xlim(15, 95)
-    ax2.set_ylim(320, 1750)
+    ax2.set_xlim(0, 95)
     ax2.set_xlabel("Age (years)")
     ax2.set_ylabel("RR interval (ms)")
-    ax2.legend(loc="upper right", frameon=False, fontsize=6.3)
     ax2.text(-0.14, 1.07, "b", transform=ax2.transAxes, fontsize=11, fontweight="bold", va="top")
 
-    fig.subplots_adjust(left=0.075, right=0.985, bottom=0.17, top=0.91, wspace=0.25)
+    fig.subplots_adjust(left=0.085, right=0.985, bottom=0.17, top=0.85, wspace=0.28)
     save_pub_pdf(fig, "SI_Fig3_systole_rr.pdf", "SI_Fig3.pdf", "SI_Fig3_systole_rr.png")
     plt.close(fig)
     print("  Saved SI_Fig3.pdf")
@@ -584,21 +596,28 @@ def build_si_fig9(receipts: dict) -> None:
     ax_d = fig.add_axes([0.610, 0.095, 0.365, 0.375])
 
     # --- Panel a: Profile log-likelihood scan ---
-    d_sym = prof["ll_sym_m3"] - prof["ll_sym_m3"].max()
-    d_asym = prof["ll_asym3_sat_m3"] - prof["ll_asym3_sat_m3"].max()
-
-    ax_a.plot(prof["x"], d_sym, color=COL_MOD, linewidth=1.8, linestyle="--", label="Symmetric V-model |CDC − x|")
-    ax_a.plot(prof["x"], d_asym, color=COL_HC, linewidth=2.0, label="Asymmetric two-slope hinge at x")
-    ax_a.axhline(-1.9207, color="gray", linestyle=":", linewidth=0.8, label="95% Wilks threshold (Δ log L = −1.92)")
-    ax_a.axvline(INV_E, color="black", linestyle="--", linewidth=1.1)
-    ax_a.axvline(ONE_THIRD, color=COL_PURPLE, linestyle="-.", linewidth=0.9)
-    ax_a.text(INV_E + 0.003, -22.0, "1/e\n(0.368)", fontsize=6.6, fontweight="bold", va="top")
-    ax_a.text(ONE_THIRD - 0.003, -22.0, "1/3\n(0.333)", fontsize=6.4, color=COL_PURPLE, ha="right", va="top")
-    ax_a.set_xlim(0.24, 0.48)
+    # The extra term is max(0, CDC - 0.51) with its own fitted coefficient.
+    # Keep the original column name for compatibility with the stored scans.
+    for key, col, style, label in [
+        ("ll_sym_m3", COL_MOD, "--", "Symmetric"),
+        ("ll_asym2_m3", (0.03, 0.46, 0.35), "-.", "Two slopes"),
+        ("ll_asym3_sat_m3", COL_HC, "-", "Extra slope change at 0.51"),
+    ]:
+        delta = prof[key] - prof[key].max()
+        best = prof.loc[delta.idxmax(), "x"]
+        ax_a.plot(prof["x"], delta, color=col, linestyle=style, linewidth=1.6,
+                  label=f"{label} ({best:.3f})")
+        ax_a.plot(best, 0, "o", color=col, markersize=4, zorder=4)
+    ax_a.axhline(-1.9207, color="gray", linestyle=":", linewidth=0.9, label="Nominal 95% threshold (−1.92)")
+    ax_a.axvline(INV_E, color="black", linestyle="--", linewidth=1.0)
+    ax_a.axvline(ONE_THIRD, color=COL_PURPLE, linestyle="-.", linewidth=1.0)
+    ax_a.text(INV_E + 0.004, -27.0, "1/e", fontsize=7.2, fontweight="bold", va="top")
+    ax_a.text(ONE_THIRD - 0.004, -27.0, "1/3", fontsize=7.2, color=COL_PURPLE, ha="right", va="top")
+    ax_a.set_xlim(0.218, 0.502)
     ax_a.set_ylim(-65, 3.5)
     ax_a.set_xlabel("Candidate reference constant, x")
     ax_a.set_ylabel("Profile Δ log-likelihood from peak")
-    ax_a.legend(loc="lower left", frameon=True, facecolor="white", edgecolor=(0.75, 0.75, 0.75), fontsize=6.1)
+    ax_a.legend(loc="lower center", frameon=True, framealpha=1, facecolor="white", edgecolor=(0.75, 0.75, 0.75), fontsize=6.2)
     ax_a.text(-0.16, 1.07, "a", transform=ax_a.transAxes, fontsize=11, fontweight="bold", va="top")
 
     # --- Panel b: LODO & Rhythm/Conduction Exclusion Age Slopes (per decade) ---
@@ -637,7 +656,7 @@ def build_si_fig9(receipts: dict) -> None:
     dcdc = hc["CDC"].to_numpy() - INV_E
     ax_c.scatter(hc["Age"], dcdc, s=7, color=COL_HC, alpha=0.20, edgecolors="none", rasterized=True)
     qr_dict = receipts["ws0_and_ws3_aging_lmm"]["r2_3_hc_dispersion"]["quantile_regressions_dcdc_vs_age"]
-    xg = np.linspace(18, 90, 100)
+    xg = np.linspace(hc["Age"].min(), hc["Age"].max(), 100)
     for qk, ls, lw, lbl_q in [
         ("q10", ":", 1.1, "10th / 90th pct"),
         ("q25", "--", 1.3, "25th / 75th pct (IQR)"),
@@ -656,8 +675,8 @@ def build_si_fig9(receipts: dict) -> None:
         transform=ax_c.transAxes, ha="left", va="top", fontsize=6.2,
         bbox=dict(boxstyle="square,pad=0.24", facecolor="white", edgecolor=(0.75, 0.75, 0.75), linewidth=0.5),
     )
-    ax_c.set_xlim(15, 93)
-    ax_c.set_ylim(-0.11, 0.14)
+    ax_c.set_xlim(8, 93)
+    ax_c.set_ylim(-0.21, 0.30)
     ax_c.set_xlabel("Age (years)")
     ax_c.set_ylabel("ΔCDC from 1/e (healthy controls)")
     ax_c.legend(loc="lower left", frameon=False, fontsize=6.3)
@@ -694,7 +713,8 @@ def build_si_fig9(receipts: dict) -> None:
             pts_stat.append(float(np.median(cdca[bi : bi + W])))
 
     ax_d.scatter(pts_full, pts_stat, s=8, color=COL_HC, alpha=0.25, edgecolors="none", rasterized=True)
-    ax_d.plot([0.25, 0.52], [0.25, 0.52], "k--", linewidth=1.0, label="Identity (y = x)")
+    lim = (min(pts_full + pts_stat) - 0.015, max(pts_full + pts_stat) + 0.015)
+    ax_d.plot(lim, lim, "k--", linewidth=1.0, label="Identity (y = x)")
     ax_d.axvline(INV_E, color="gray", linestyle=":", linewidth=0.8)
     ax_d.axhline(INV_E, color="gray", linestyle=":", linewidth=0.8)
     ax_d.text(
@@ -706,10 +726,10 @@ def build_si_fig9(receipts: dict) -> None:
         transform=ax_d.transAxes, ha="left", va="top", fontsize=6.2,
         bbox=dict(boxstyle="square,pad=0.24", facecolor="white", edgecolor=(0.75, 0.75, 0.75), linewidth=0.5),
     )
-    ax_d.set_xlim(0.26, 0.50)
-    ax_d.set_ylim(0.26, 0.50)
+    ax_d.set_xlim(*lim)
+    ax_d.set_ylim(*lim)
     ax_d.set_xlabel("Whole-recording median CDC")
-    ax_d.set_ylabel("HR-stable 60-beat window CDC")
+    ax_d.set_ylabel("CDC in minimum-SD(RR) window", fontsize=7.8)
     ax_d.legend(loc="lower right", frameon=False)
     ax_d.text(-0.18, 1.07, "d", transform=ax_d.transAxes, fontsize=11, fontweight="bold", va="top")
 
@@ -737,14 +757,26 @@ def build_si_fig10(receipts: dict) -> None:
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
 
-    # --- Panel a: Within-individual paired dCDC across the 4 clinical ECG trajectory groups ---
+    # Endpoint status is distinct from a diagnosis at every visit.
     grp_keys = [
-        ("Consistently_Normal", "Consistently\nnormal ECG", COL_NPE),
-        ("Incident_Converter_Norm_to_Abn", "Incident\nNorm " + r"$\rightarrow$" + " Abn", COL_PE),
-        ("Reverter_Abn_to_Norm", "Reverter\nAbn " + r"$\rightarrow$" + " Norm", COL_HC),
-        ("Persistently_Abnormal", "Persistently\nabnormal", COL_MOD),
+        ("Consistently_Normal", "Normal\nall visits", COL_NPE),
+        ("Incident_Converter_Norm_to_Abn", "N $\\rightarrow$ A", COL_PE),
+        ("Reverter_Abn_to_Norm", "A $\\rightarrow$ N", COL_HC),
+        ("Persistently_Abnormal", "A $\\rightarrow$ A", COL_MOD),
+        ("Intermittent_Normal", "Other\nN $\\rightarrow$ N", COL_PURPLE),
     ]
-    by_g = long_rec["by_trajectory_group_ge1yr"]
+    by_g = dict(long_rec["by_trajectory_group_ge1yr"])
+    # Early receipts omit the residual group. Recover it by the same paired
+    # mean and sample SD from the trajectory export, without fitting a model.
+    if "Intermittent_Normal" not in by_g:
+        pairs = pd.read_csv(RESULTS_DIR / "r1_code15_longitudinal_trajectories.csv",
+                            usecols=["traj_group", "d_CDC"])
+        residual = pairs.loc[pairs["traj_group"] == "Intermittent_Normal", "d_CDC"]
+        by_g["Intermittent_Normal"] = {
+            "n_patients": len(residual),
+            "paired_mean_d_CDC": residual.mean(),
+            "paired_sd_d_CDC": residual.std(),
+        }
     xs = np.arange(len(grp_keys))
     means, cis, ns, cols = [], [], [], []
     for gk, _, col in grp_keys:
@@ -757,6 +789,8 @@ def build_si_fig10(receipts: dict) -> None:
         ns.append(n_g)
         cols.append(col)
 
+    if sum(ns) != long_rec["n_clean_longitudinal_patients_ge1yr"]:
+        raise ValueError("Longitudinal groups do not cover all patients")
     ax_a.axhline(0.0, color="black", linestyle="--", linewidth=0.9)
     bars_a = ax_a.bar(xs, means, yerr=cis, width=0.56, color=cols, alpha=0.86, edgecolor="none", capsize=3, error_kw=dict(lw=1.0))
     for i, (b, m_v, ci_v, n_g) in enumerate(zip(bars_a, means, cis, ns)):
@@ -766,14 +800,15 @@ def build_si_fig10(receipts: dict) -> None:
     did = long_rec["did_incident_converter_vs_consistently_normal"]
     ax_a.text(
         0.03, 0.96,
-        f"Multi-year longitudinal patients: N = {long_rec['n_clean_longitudinal_patients_ge1yr']:,}\n"
-        f"DiD (Incident Abn vs Normal): {did['beta_converter_dCDC']:+.4f} (p = {did['p']:.1e})",
+        f"Age-ordered endpoints (N = {sum(ns):,})\n"
+        f"N to A vs normal throughout, adjusted Δ {did['beta_converter_dCDC']:+.4f}",
         transform=ax_a.transAxes, ha="left", va="top", fontsize=6.0,
         bbox=dict(boxstyle="square,pad=0.22", facecolor="white", edgecolor=(0.75, 0.75, 0.75), linewidth=0.5),
     )
     ax_a.set_xticks(xs)
     ax_a.set_xticklabels([lbl for _, lbl, _ in grp_keys], fontsize=6.8)
-    ax_a.set_ylim(-0.0075, 0.0125)
+    ax_a.set_ylim(-0.0045, 0.011)
+    ax_a.set_xlabel("N = normal, A = abnormal", fontsize=7.5)
     ax_a.set_ylabel("Within-person paired ΔCDC (last − first)")
     ax_a.text(-0.21, 1.07, "a", transform=ax_a.transAxes, fontsize=11, fontweight="bold", va="top")
 
@@ -785,10 +820,10 @@ def build_si_fig10(receipts: dict) -> None:
         ("Normal: Age (+10 yr, FE)", fe_cn["CDC_unadj_hr"]["params"]["age_dec"], COL_NPE),
         ("Normal: Age (+10 yr, HR-adj)", fe_cn["CDC_adj_hr"]["params"]["age_dec"], COL_TEAL),
         ("All panel: Age (+10 yr, FE)", fe_all["age_dec"], COL_HC),
-        ("Incident abnormal ECG", fe_all["abn_float"], COL_MOD),
-        ("Incident 1st-deg AV block", fe_flg["avb_float"], COL_PURPLE),
-        ("Incident bundle branch block", fe_flg["bbb_float"], COL_PE),
-        ("Incident atrial fibrillation", fe_flg["af_float"], COL_FAR),
+        ("Abnormal ECG", fe_all["abn_float"], COL_MOD),
+        ("1st-degree AV block", fe_flg["avb_float"], COL_PURPLE),
+        ("Bundle branch block", fe_flg["bbb_float"], COL_PE),
+        ("Atrial fibrillation", fe_flg["af_float"], COL_FAR),
     ]
     y_pos = np.arange(len(fe_items))[::-1]
     ax_b.axvline(0.0, color="black", linestyle="--", linewidth=0.9)
@@ -797,18 +832,9 @@ def build_si_fig10(receipts: dict) -> None:
         b_v = prm["beta"]
         lo_v, hi_v = prm["ci_lo"], prm["ci_hi"]
         ax_b.errorbar(b_v, yp, xerr=[[b_v - lo_v], [hi_v - b_v]], fmt="o", color=col, markersize=4.5, lw=1.1, capsize=2.5)
-    lm_cox = long_rec["landmark_post_final_visit_mortality_cox"]
-    ax_b.text(
-        0.98, 0.03,
-        r"Subject fixed effects ($\alpha_i$ absorbed)" + "\n"
-        f"Landmark mortality post-visit (n={lm_cox['n_patients']:,}):\n"
-        f"HR = {lm_cox['hr_per_sd_longitudinal_worsening']:.3f}/SD of Δ|CDC−1/e| (p = {lm_cox['p']:.2g})",
-        transform=ax_b.transAxes, ha="right", va="bottom", fontsize=5.7,
-        bbox=dict(boxstyle="square,pad=0.22", facecolor="white", edgecolor=(0.75, 0.75, 0.75), linewidth=0.5),
-    )
     ax_b.set_yticks(y_pos)
     ax_b.set_yticklabels([lbl for lbl, _, _ in fe_items], fontsize=6.5)
-    ax_b.set_ylim(-1.75, len(fe_items) - 0.35)
+    ax_b.set_ylim(-0.65, len(fe_items) - 0.35)
     ax_b.set_xlim(-0.017, 0.039)
     ax_b.set_xlabel("Within-person fixed-effect ΔCDC (95% CI)")
     ax_b.legend(loc="upper right", frameon=False, fontsize=5.9)
@@ -830,16 +856,18 @@ def build_si_fig10(receipts: dict) -> None:
     ax_c.errorbar(xb + 0.12, qtc_pct, yerr=qtc_pct_ci, fmt="s--", color=COL_PURPLE, lw=1.2, markersize=4.3, capsize=2.5, label="Within-person QTc-Fridericia")
     ax_c.set_xticks(xb)
     ax_c.set_xticklabels([f"{r.age_band.replace('>=', '≥')}\n(n={int(r.n_patients):,})" for r in cn_ab.itertuples()], fontsize=6.3)
-    ax_c.set_xlabel("Baseline age band in consistently normal-ECG cohort (yr)")
+    ax_c.set_xlabel("Baseline age in the all-normal group (years)")
     ax_c.set_ylabel("Within-person change (% median / decade)")
+    ax_c.set_ylim(top=max((cdc_pct + cdc_pct_ci).max(), (qtc_pct + qtc_pct_ci).max()) + 2.6)
     ax_c.legend(loc="upper left", frameon=False, fontsize=6.3)
     ax_c.text(-0.21, 1.07, "c", transform=ax_c.transAxes, fontsize=11, fontweight="bold", va="top")
 
     # --- Panel d: Full-cohort N = 214,176 12-lead QT/RR, QTc, JT/RR, and CDC mortality LR chi2 ---
     sm_m = qtm_rec["single_marker_over_M0"]
     mort_bars = [
-        ("|CDC − 1/e| (1 df)", sm_m["abs_CDC_1e"]["lr_chi2_vs_M0"], COL_PE),
-        ("|QT/RR − 0.404| (1 df)", sm_m["abs_QTRR_0404"]["lr_chi2_vs_M0"], COL_FAR),
+        ("|JT/RR − 0.302|", sm_m["abs_JTRR_0302"]["lr_chi2_vs_M0"], COL_NPE),
+        ("|CDC − 1/e|", sm_m["abs_CDC_1e"]["lr_chi2_vs_M0"], COL_PE),
+        ("|QT/RR − 0.404|", sm_m["abs_QTRR_0404"]["lr_chi2_vs_M0"], COL_FAR),
         ("CDC = RT/RR (linear)", sm_m["CDC"]["lr_chi2_vs_M0"], COL_HC),
         ("RTc-Bazett", sm_m["RTc_Bazett"]["lr_chi2_vs_M0"], COL_MOD),
         ("JT/RR (12-lead)", sm_m["JT_RR"]["lr_chi2_vs_M0"], COL_NPE),
@@ -847,6 +875,7 @@ def build_si_fig10(receipts: dict) -> None:
         ("QTc-Bazett (12-lead)", sm_m["QTc_Bazett"]["lr_chi2_vs_M0"], COL_PURPLE),
         ("QTc-Fridericia (12-lead)", sm_m["QTc_Frid"]["lr_chi2_vs_M0"], COL_PURPLE),
         ("QT/RR (12-lead, linear)", sm_m["QT_RR"]["lr_chi2_vs_M0"], COL_TEAL),
+        ("JTc-Fridericia (12-lead)", sm_m["JTc_Frid"]["lr_chi2_vs_M0"], COL_PURPLE),
         ("QRS duration (12-lead)", sm_m["QRS_ms"]["lr_chi2_vs_M0"], (0.45, 0.45, 0.45)),
     ]
     ym = np.arange(len(mort_bars))[::-1]
@@ -860,16 +889,16 @@ def build_si_fig10(receipts: dict) -> None:
     ax_d.text(
         0.98, 0.03,
         f"CODE-15% (N = {qtm_rec['n_cohort']:,}; {qtm_rec['n_deaths']:,} deaths)\n"
-        f"+|CDC−1/e| over QTc-Baz: LR={bv_qtb['add_abs_CDC_1e_to_comp']['lr_chi2_df1']:.1f} (p={bv_qtb['add_abs_CDC_1e_to_comp']['p']:.1e})\n"
-        f"+|CDC−1/e| over QTc-Frid: LR={bv_qtf['add_abs_CDC_1e_to_comp']['lr_chi2_df1']:.1f} (p={bv_qtf['add_abs_CDC_1e_to_comp']['p']:.1e})",
+        f"+|CDC−1/e| over linear QTc-Baz: LR={bv_qtb['add_abs_CDC_1e_to_comp']['lr_chi2_df1']:.1f} (p={bv_qtb['add_abs_CDC_1e_to_comp']['p']:.1e})\n"
+        f"+|CDC−1/e| over linear QTc-Frid: LR={bv_qtf['add_abs_CDC_1e_to_comp']['lr_chi2_df1']:.1f} (p={bv_qtf['add_abs_CDC_1e_to_comp']['p']:.1e})",
         transform=ax_d.transAxes, ha="right", va="bottom", fontsize=5.6,
         bbox=dict(boxstyle="square,pad=0.22", facecolor="white", edgecolor=(0.75, 0.75, 0.75), linewidth=0.5),
     )
     ax_d.set_yticks(ym)
     ax_d.set_yticklabels([lbl for lbl, _, _ in mort_bars], fontsize=6.4)
-    ax_d.set_ylim(-1.75, len(mort_bars) - 0.35)
-    ax_d.set_xlim(0, 82.0)
-    ax_d.set_xlabel(r"Likelihood-ratio $\chi^2$ gain over clinical base model M0")
+    ax_d.set_ylim(-2.4, len(mort_bars) - 0.35)
+    ax_d.set_xlim(0, 88.0)
+    ax_d.set_xlabel(r"Likelihood-ratio $\chi^2$ gain over M0 (1 df)")
     ax_d.text(-0.42, 1.07, "d", transform=ax_d.transAxes, fontsize=11, fontweight="bold", va="top")
 
     save_pub_pdf(fig, "SI_Fig10_longitudinal_qtc.pdf", "SI_Fig10.pdf", "SI_Fig10_longitudinal_qtc.png")
@@ -880,11 +909,12 @@ def build_si_fig10(receipts: dict) -> None:
 def main() -> None:
     receipts = json.loads((RESULTS_DIR / "r1_revision_receipts.json").read_text())
     print("Building Round-1 publication figures...")
-    build_fig1()
+    aging = load_aging_cohort(receipts)
+    build_fig1(receipts, aging)
     build_fig2(receipts)
     build_fig3(receipts)
     build_si_fig2()
-    build_si_fig3()
+    build_si_fig3(aging)
     build_si_fig9(receipts)
     if "code15_raw_full_345779_extensions" in receipts:
         build_si_fig10(receipts)

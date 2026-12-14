@@ -9,21 +9,11 @@ run_code15_longitudinal_and_qtc.py — Full-dataset CODE-15% (345,779 exams) Rou
    JTc-Bazett/Fridericia, QRS) head-to-head survival comparisons against CDC and |CDC - 1/e| over
    clinical base model M0, plus pure-Python extraction replication and exact chronological baseline
    (timey-row) alignment sensitivity check (Reviewer 1 Points 1-5, Reviewer 2 Point 2 & Point 6).
-3. Longitudinal within-individual CDC trajectory analysis across multi-visit patients
-   (clean multi-year patients, 1-8 years; sensitivity >=2 years), including:
-     - Within-subject annualized slopes (dCDC / dAge) and paired changes across trajectory groups:
-       (a) Consistently ECG-normal & 0 flags across all visits,
-       (b) Incident Normal -> Abnormal converters,
-       (c) Abnormal -> Normal reverters,
-       (d) Persistently Abnormal patients;
-     - Cross-sectional between-person vs longitudinal within-person fixed-effects comparison on
-       the exact same consistently normal-ECG cohort (CDC vs QT/RR vs RTc-Fridericia vs QTc-Fridericia);
-     - Subject-fixed-effects panel regressions (absorbing 100% of time-invariant inter-individual
-       and survivorship differences, with patient-clustered robust SEs), including HR-adjusted
-       and specific incident conduction/arrhythmia transitions (incident BBB, AF, 1dAVb, ST, SB);
-     - Landmark post-final-visit survival Cox model testing whether longitudinal worsening of
-       |CDC - 1/e| predicts subsequent mortality (remaining follow-up = timey - dAge > 0.1 yr)
-       controlling for baseline |CDC - 1/e|, final-visit HR, age, sex, and abnormal ECG (Reviewer 2 Point 3).
+3. Exploratory repeated ECG comparisons. Age in whole years orders age bands.
+   The endpoint labels in the output retain their original keys for compatibility.
+   "Persistently_Abnormal" means abnormal at both endpoints, irrespective of
+   intermediate ECGs. Follow-up after the highest observed age is approximate.
+   Restriction to repeat attenders does not eliminate selection bias.
 
 Emits:
   - results/r1_code15_full_receipts.json (and merges into results/r1_revision_receipts.json)
@@ -637,13 +627,14 @@ def analyze_longitudinal_within_person_cdc(ext: pd.DataFrame, meta: pd.DataFrame
     multi_pids = vc[vc >= 2].index
     mm = m_clean[m_clean["patient_id"].isin(multi_pids)].copy()
 
-    # Anchor chronological order: timey-carrying row is Visit 1 (not_timey_row = 0 -> first in sort!), then age, then exam_id
+    # No dates for repeat visits. The metadata identify the index exam only.
+    # Age ties are broken deterministically for the descriptive panel.
     mm["not_timey_row"] = mm["timey"].isna().astype(int)
     mm = mm.sort_values(["patient_id", "age", "not_timey_row", "exam_id"]).reset_index(drop=True)
-
     g = mm.groupby("patient_id")
-    first_df = g.first().reset_index()
-    last_df = g.last().reset_index()
+    # Select whole records. GroupBy.first can splice columns from different rows.
+    first_df = g.head(1)
+    last_df = g.tail(1)
     n_visits = g.size().rename("n_visits").reset_index()
 
     keep_cols_first = [
@@ -660,10 +651,8 @@ def analyze_longitudinal_within_person_cdc(ext: pd.DataFrame, meta: pd.DataFrame
     pair = pd.merge(pair, n_visits, on="patient_id")
     pair["d_age"] = pair["age_last"] - pair["age_first"]
 
-    # Enforce monotone non-decreasing age across ALL intermediate visits and plausible 1..8 yr follow-up span (TNMG 2010-2016)
-    mm["age_diff_prev"] = mm.groupby("patient_id")["age"].diff().fillna(0)
-    non_dec_pids = set(mm.groupby("patient_id")["age_diff_prev"].min().loc[lambda s: s >= 0].index)
-    pair = pair[pair["patient_id"].isin(non_dec_pids) & pair["d_age"].between(1, 8)].copy()
+    # Recorded age difference, not validated elapsed years.
+    pair = pair[pair["d_age"].between(1, 8)].copy()
 
     # Classify clinical trajectory groups
     clean_pids = set(pair["patient_id"])
@@ -695,7 +684,7 @@ def analyze_longitudinal_within_person_cdc(ext: pd.DataFrame, meta: pd.DataFrame
         d_cdc = sub["d_CDC"].to_numpy(dtype=float)
         slp_dec = sub["d_CDC_per_dec"].to_numpy(dtype=float)
         da = sub["d_age"].to_numpy(dtype=float)
-        # Inverse-variance duration-weighted WLS slope (d_CDC regressed on d_age through origin)
+        # Regression through the origin (equivalent to age-gap-squared weighting of rates) (d_CDC regressed on d_age through origin)
         wls_res = sm.OLS(d_cdc, da).fit()
         wls_dec = float(wls_res.params[0] * 10.0)
         wls_se_dec = float(wls_res.bse[0] * 10.0)
@@ -751,6 +740,7 @@ def analyze_longitudinal_within_person_cdc(ext: pd.DataFrame, meta: pd.DataFrame
             "paired_mean_d_abs_dev_1e": float(sub["d_abs_dev"].mean()),
         }
 
+    choices.append("Intermittent_Normal")
     by_group_ge1 = {g_nm: summarize_traj(pair[pair["traj_group"] == g_nm]) for g_nm in choices}
     pair_ge2 = pair[pair["d_age"] >= 2]
     by_group_ge2 = {g_nm: summarize_traj(pair_ge2[pair_ge2["traj_group"] == g_nm]) for g_nm in choices}
@@ -842,26 +832,44 @@ def analyze_longitudinal_within_person_cdc(ext: pd.DataFrame, meta: pd.DataFrame
                 })
     pd.DataFrame(age_band_rows).to_csv(RESULTS_DIR / "r1_code15_longitudinal_agebands.csv", index=False)
 
-    # Landmark post-final-visit survival Cox model:
-    # Among patients alive & under active follow-up past their final ECG visit (timey - d_age > 0.1 yr),
-    # does within-person longitudinal worsening d_abs_dev = |CDC_last - 1/e| - |CDC_first - 1/e|
-    # predict subsequent all-cause mortality beyond baseline |CDC_first - 1/e|, age_last, sex, HR_last, and abnormal_ecg_last?
+    # Retain only an observed index (event and time on the same first ECG)
+    # and a unique highest-age exam. The unknown visit date still matters.
     pair["timey_num"] = pd.to_numeric(pair["timey"], errors="coerce")
-    lm = pair[pair["timey_num"].notna() & ((pair["timey_num"] - pair["d_age"]) > 0.1)].copy()
-    lm["rem_timey"] = lm["timey_num"] - lm["d_age"]
-    lm["ev"] = lm["death_b"].astype(int)
-    lm["abs_first"] = np.abs(lm["CDC_dist_first"] - INV_E)
-    X_lm = np.column_stack([
-        lm["age_last"].to_numpy(dtype=float),
-        lm["is_male_b"].astype(float).to_numpy(),
-        lm["HR_last"].to_numpy(dtype=float),
-        (~lm["normal_ecg_b_last"]).astype(float).to_numpy(),
-        lm["abs_first"].to_numpy(dtype=float),
-        lm["d_abs_dev"].to_numpy(dtype=float),
-    ])
-    r_lm = PHReg(lm["rem_timey"].to_numpy(dtype=float), X_lm, status=lm["ev"].to_numpy(), ties="breslow").fit(disp=False)
-    sd_d_abs = float(np.std(lm["d_abs_dev"], ddof=1))
-    sd_abs_first = float(np.std(lm["abs_first"], ddof=1))
+    index_ids = set(meta.loc[meta["timey"].notna() & meta["death"].notna(), "exam_id"])
+    anchored = pair["exam_id_first"].isin(index_ids)
+    at_max = panel[panel.age == panel.groupby("patient_id").age.transform("max")]
+    counts = at_max.groupby("patient_id").size()
+    unique_end = pair.patient_id.map(counts).eq(1)
+    remaining = pair["timey_num"] - pair["d_age"]
+    aligned = anchored & unique_end
+    timing = {
+        "first_not_index_or_missing": int((~anchored).sum()),
+        "index_absent_from_panel": int((~pair.patient_id.isin(panel.loc[panel.exam_id.isin(index_ids), "patient_id"])).sum()),
+        "tied_final_age": int((counts > 1).sum()),
+        "tied_final_discordant": int((at_max.groupby("patient_id").normal_ecg_b.nunique() > 1).sum()),
+        "both_abnormal_with_normal_between": int(((pair.traj_group == "Persistently_Abnormal")
+            & pair.patient_id.isin(panel.loc[panel.normal_ecg_b, "patient_id"])).sum()),
+        "age_gap_gt_seven": int((pair.d_age > 7).sum()),
+        "aligned_unique_end": int(aligned.sum()),
+        "models": {},
+    }
+    for threshold in (.1, 1., 2.):
+        keep = aligned & (remaining > threshold)
+        lm = pair[keep].copy()
+        lm["abs_first"] = np.abs(lm["CDC_dist_first"] - INV_E)
+        X_lm = np.column_stack([
+            lm.age_last, lm.is_male_b, lm.HR_last, ~lm.normal_ecg_b_last,
+            lm.abs_first, lm.d_abs_dev,
+        ]).astype(float)
+        model = PHReg(remaining[keep].to_numpy(float), X_lm,
+                      status=lm.death_b.to_numpy(int), ties="breslow").fit(disp=False)
+        sd = float(lm.d_abs_dev.std(ddof=1))
+        estimate, lo, hi = np.exp((model.params[-1] + np.array([0., -1.96, 1.96]) * model.bse[-1]) * sd)
+        timing["models"][str(threshold)] = {
+            "n_patients": len(lm), "deaths": int(lm.death_b.sum()),
+            "sd": sd, "hr": float(estimate), "ci_lo": float(lo),
+            "ci_hi": float(hi), "p": float(model.pvalues[-1]),
+        }
 
     # Save subject-level plotting CSV
     pair[
@@ -904,18 +912,7 @@ def analyze_longitudinal_within_person_cdc(ext: pd.DataFrame, meta: pd.DataFrame
             "QTc_Frid_ms": fe_cn_qtcf,
         },
         "age_band_longitudinal_slopes": age_band_rows,
-        "landmark_post_final_visit_mortality_cox": {
-            "n_patients": int(len(lm)),
-            "n_subsequent_deaths": int(lm["ev"].sum()),
-            "sd_d_abs_dev": sd_d_abs,
-            "hr_per_sd_longitudinal_worsening": float(math.exp(r_lm.params[-1] * sd_d_abs)),
-            "ci_lo": float(math.exp((r_lm.params[-1] - 1.96 * r_lm.bse[-1]) * sd_d_abs)),
-            "ci_hi": float(math.exp((r_lm.params[-1] + 1.96 * r_lm.bse[-1]) * sd_d_abs)),
-            "z": float(r_lm.params[-1] / r_lm.bse[-1]),
-            "p": float(r_lm.pvalues[-1]),
-            "hr_per_sd_baseline_abs_dev_adj": float(math.exp(r_lm.params[-2] * sd_abs_first)),
-            "p_baseline_abs_dev_adj": float(r_lm.pvalues[-2]),
-        },
+        "exploratory_age_based_followup": timing,
     }
 
 

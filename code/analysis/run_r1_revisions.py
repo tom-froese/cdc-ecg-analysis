@@ -1613,7 +1613,7 @@ def main() -> None:
         vdf["cdc_b"] = vdf["rt_ms"] / vdf["rr_ms"]
         vdf = vdf.sort_values(["unique_subject_id", "beat_idx"])
 
-        W = 60  # 60 consecutive valid beats (~50-60 s stationary window)
+        W = 60  # 60 retained beats, gaps possible
         for uid, gdf in vdf.groupby("unique_subject_id", sort=False):
             age_v = float(gdf["age"].iloc[0])
             if not np.isfinite(age_v) or age_v <= 0 or len(gdf) < W:
@@ -1792,17 +1792,17 @@ def main() -> None:
     })
     spline_curve_df.to_csv(RESULTS_DIR / "r1_mortality_spline_curve.csv", index=False)
 
-    # WS1: Profile-likelihood scan over x in [0.22, 0.52] for:
+    # WS1: Profile-likelihood scan over x in [0.22, 0.50] for:
     #   (A) Symmetric |CDC - x| in fully adjusted Cox (Age + Sex + HR + PathECG + 6 flags) AND baseline Cox (Age + Sex + PathECG)
-    #   (B) Asymmetric two-slope hinge [(x - CDC)_+, (CDC - x)_+] + upper saturation knot at 0.52 in fully adjusted Cox
+    #   (B) Asymmetric two-slope hinge [(x - CDC)_+, (CDC - x)_+] + extra free hinge at 0.51 in fully adjusted Cox
     print("  Scanning profile likelihoods over reference constant x in [0.22, 0.50]...")
     x_grid = np.round(np.arange(0.22, 0.505, 0.005), 4)
-    # Ensure exact constants 1/3, 1/e, 1-1/phi, and fine 0.002 steps around [0.28, 0.41] are included!
+    # Include four-decimal approximations of 1/3, 1/e, 1-1/phi, and fine 0.002 steps around [0.28, 0.41] are included!
     x_fine = np.round(np.arange(0.28, 0.412, 0.002), 4)
     x_all = np.unique(np.concatenate([x_grid, x_fine, np.round([ONE_THIRD, INV_E, PHI_COMP], 4)]))
 
     base_covs_m1 = np.column_stack([age_m, male_m, pe_m])
-    sat_hi = np.maximum(cdc_m - 0.51, 0.0)  # captures tachycardic saturation above 0.51 noted in Oct 26 corridor fit
+    sat_hi = np.maximum(cdc_m - 0.51, 0.0)  # exploratory change of slope suggested by the same cohort, no plateau constraint
 
     prof_rows = []
     for xv in x_all:
@@ -1836,6 +1836,8 @@ def main() -> None:
         sub_p = df_p.loc[df_p[col_ll] >= ll_max - 1.9207, "x"]
         return [float(sub_p.min()), float(sub_p.max())]
 
+    # Historical delta_aic keys store twice the profile log-likelihood loss.
+    # Grid points have equal dimensions. No penalty for estimating x is included.
     def eval_at_const(xv: float) -> Dict[str, float]:
         idx = int((prof_df["x"] - xv).abs().idxmin())
         r = prof_df.loc[idx]
