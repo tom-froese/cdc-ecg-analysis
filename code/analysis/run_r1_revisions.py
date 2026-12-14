@@ -1112,7 +1112,7 @@ def main() -> None:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     hc_df.to_csv(RESULTS_DIR / "r1_hc_comparators.csv", index=False)
 
-    # Load pre-extracted WFDB fiducials + PTB-XL SCP rhythm flags from Zenodo v1.1 (data/preprocessed/)
+    # Load pre-extracted WFDB fiducials + PTB-XL SCP rhythm flags from the Zenodo dataset (data/preprocessed/)
     # when raw WFDB archive is not mounted; otherwise stream directly from ZIP_PATH.
     pre_fid_csv = PREPROC_DIR / "wfdb_fiducial_qt_jt_subjects.csv"
     if not pre_fid_csv.exists():
