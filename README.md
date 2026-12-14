@@ -37,7 +37,7 @@ setup
 reproduce_paper
 ```
 
-The baseline generates the MATLAB analyses and figures. The Python figure builder reads `results/age_stratified_mortality_results.mat` and `results/cdc_vs_hr_results.mat`. Running the baseline again after Python can overwrite revised figures.
+The baseline generates the MATLAB analyses and figures. The Python figure builder reads `results/age_stratified_mortality_results.mat` and `results/cdc_vs_hr_results.mat` when present, and otherwise computes those Figure 2a and Figure S2 summaries directly from the preprocessed CSVs. Running the baseline again after Python can overwrite revised figures.
 
 For detector validation in **Figure S5**, additionally put the raw LUDB and QTDB records and annotations in the directories specified by [config.m](config.m). Run these MATLAB commands after setup.
 
@@ -48,10 +48,10 @@ plot_SI_Fig5()
 
 ### 3. Run Python in this order
 
-Run from the project root. The revision analyses use Python 3.12. The environment instructions below use a POSIX shell.
+Run from the project root with Python 3.12 or newer. The environment instructions below use a POSIX shell.
 
 ```bash
-python3.12 -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python code/analysis/run_r1_revisions.py

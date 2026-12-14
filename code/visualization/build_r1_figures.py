@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Generate all updated & extended publication figures for the Cardiac Duty Cycle study:
-  - Fig1.pdf     (3-panel aging trajectories: ΔCDC, Electrical diastole RR−RT, and Heart rate vs Age)
+  - Fig1.pdf     (3-panel aging trajectories: ΔCDC, Electrical diastole RR(1−CDC), and Heart rate vs Age)
   - Fig2.pdf     (2-panel mortality: adult age-stratum |CDC−1/e| tertiles + continuous RCS hazard curve)
   - Fig3.pdf     (4-panel main figure: HC CDC vs RTc/QTc aging dissociation & fiducial comparison)
   - SI_Fig2.pdf  (2-panel CDC-HR empirical crossing across 4 DBs + within-HR-stratum NPE mortality)
@@ -11,7 +11,8 @@ Generate all updated & extended publication figures for the Cardiac Duty Cycle s
   - SI_Fig10.pdf (4-panel supplementary figure: longitudinal within-individual CDC trajectories,
                   subject-fixed-effects incident shifts, and 12-lead QTc/JTc mortality comparison)
 
-Reads directly from saved .mat/.csv outputs and results/r1_revision_receipts.json.
+Reads directly from saved .mat/.csv outputs and results/r1_revision_receipts.json
+(with CSV fallback for Fig. 2a and Fig. S2 when MATLAB .mat outputs are absent).
 Invoke with:
   python code/visualization/build_r1_figures.py
 """
@@ -169,7 +170,7 @@ def build_fig1(receipts: dict, df: pd.DataFrame) -> None:
     # Include every point, with the legend outside the data area.
     for panel, letter, label in [
         (ax1, "a", "ΔCDC from 1/e"),
-        (ax2, "b", "Electrical diastole, RR − RT (ms)"),
+        (ax2, "b", "Electrical diastole, RR(1 − CDC) (ms)"),
         (ax3, "c", "Heart rate (bpm)"),
     ]:
         panel.margins(y=0.045)
@@ -189,15 +190,111 @@ def build_fig1(receipts: dict, df: pd.DataFrame) -> None:
 # FIGURE 2: 2-PANEL MORTALITY (PANEL A: AGE TERTILES; PANEL B: CONTINUOUS RCS)
 # ============================================================================
 
+_CODE15_MORT_CACHE: pd.DataFrame | None = None
+
+
+def _load_code15_mortality_subjects() -> pd.DataFrame:
+    """Replicate MATLAB CODE-15% subject aggregation when .mat outputs are absent."""
+    global _CODE15_MORT_CACHE
+    if _CODE15_MORT_CACHE is not None:
+        return _CODE15_MORT_CACHE
+    beats = pd.read_csv(
+        REPO_ROOT / "data" / "preprocessed" / "code15_beats.csv",
+        usecols=[
+            "unique_subject_id", "record_id", "fs", "r_sample",
+            "t_end_sample", "next_r_sample", "age", "source_subset",
+        ],
+    )
+    fs_col = beats["fs"].to_numpy(dtype=float)
+    r_s = beats["r_sample"].to_numpy(dtype=float)
+    te_s = beats["t_end_sample"].to_numpy(dtype=float)
+    nr_s = beats["next_r_sample"].to_numpy(dtype=float)
+    rt_s = (te_s - r_s) / fs_col
+    rr_s = (nr_s - r_s) / fs_col
+    cdc_s = rt_s / rr_s
+    valid = (
+        (rr_s > 0.3) & (rr_s < 3.0)
+        & (rt_s > 0.15) & (rt_s < 0.6)
+        & (rt_s < rr_s) & (cdc_s > 0.0) & (cdc_s < 1.0)
+    )
+    b = beats.loc[valid].copy()
+    fs0 = float(b["fs"].iloc[0])
+    rt_ms = (b["t_end_sample"].to_numpy(dtype=float) - b["r_sample"].to_numpy(dtype=float)) / fs0 * 1000.0
+    rr_ms = (b["next_r_sample"].to_numpy(dtype=float) - b["r_sample"].to_numpy(dtype=float)) / fs0 * 1000.0
+    b["beat_cdc"] = rt_ms / rr_ms
+    b["rr_ms"] = rr_ms
+    b["is_normal"] = (b["source_subset"] == "normal").astype(int)
+
+    g = b.groupby("unique_subject_id", sort=False)
+    subj = pd.DataFrame({
+        "CDC": g["beat_cdc"].median(),
+        "HR": 60000.0 / g["rr_ms"].median(),
+        "Age": g["age"].first().astype(float),
+        "n_total": g["is_normal"].count(),
+        "n_norm": g["is_normal"].sum(),
+    }).reset_index()
+    subj["is_npe"] = subj["n_total"] == subj["n_norm"]
+    subj["pid"] = subj["unique_subject_id"].str.removeprefix("CODE15_").astype(int)
+
+    exams = pd.read_csv(
+        REPO_ROOT / "data" / "preprocessed" / "code15_exams.csv",
+        usecols=["exam_id", "patient_id", "death", "timey"],
+    )
+    exams["pid"] = pd.to_numeric(exams["patient_id"], errors="coerce")
+    exams["eid"] = pd.to_numeric(exams["exam_id"], errors="coerce")
+    exams = exams.sort_values(["pid", "eid"], ascending=[True, True]).drop_duplicates("pid", keep="first")
+
+    merged = subj.merge(exams[["pid", "death", "timey"]], on="pid", how="inner")
+    death_str = merged["death"].astype(str).str.lower()
+    merged["Deceased"] = (death_str == "true") | (death_str == "1") | (death_str == "1.0")
+    merged["FollowUp_yrs"] = pd.to_numeric(merged["timey"], errors="coerce")
+    valid_m = (
+        merged["FollowUp_yrs"].notna() & (merged["FollowUp_yrs"] > 0)
+        & merged["CDC"].notna() & merged["Age"].notna()
+        & (merged["Age"] > 0) & merged["HR"].notna()
+    )
+    data = merged.loc[valid_m].copy()
+    data["CDC_dev"] = np.abs(data["CDC"] - INV_E)
+    _CODE15_MORT_CACHE = data
+    return data
+
+
+def _load_age_tertile_mortality():
+    mat_path = RESULTS_DIR / "age_stratified_mortality_results.mat"
+    if mat_path.is_file():
+        with h5py.File(mat_path, "r") as f:
+            return (
+                np.array(f["tertile/mort_rate"]).T,
+                np.array(f["tertile/mort_n"]).T,
+                np.array(f["tertile/mort_d"]).T,
+            )
+    data = _load_code15_mortality_subjects()
+    age_edges = [18.0, 40.0, 50.0, 60.0, 70.0, 80.0, np.inf]
+    mort_rate = np.zeros((6, 3), dtype=float)
+    mort_n = np.zeros((6, 3), dtype=float)
+    mort_d = np.zeros((6, 3), dtype=float)
+    for ai in range(6):
+        sub = data[(data["Age"] >= age_edges[ai]) & (data["Age"] < age_edges[ai + 1])]
+        dev = sub["CDC_dev"].to_numpy()
+        dec = sub["Deceased"].to_numpy(dtype=float)
+        q33, q67 = np.quantile(dev, [1.0 / 3.0, 2.0 / 3.0], method="hazen")
+        t = np.ones(len(dev), dtype=int)
+        t[dev >= q33] = 2
+        t[dev >= q67] = 3
+        for ti in (1, 2, 3):
+            m = t == ti
+            mort_n[ai, ti - 1] = float(np.sum(m))
+            mort_d[ai, ti - 1] = float(np.sum(dec[m]))
+            mort_rate[ai, ti - 1] = float(np.mean(dec[m]))
+    return mort_rate, mort_n, mort_d
+
+
 def build_fig2(receipts: dict) -> None:
     fig_w, fig_h = cm_to_in(18.3), cm_to_in(8.2)
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(fig_w, fig_h), gridspec_kw={"width_ratios": [1.06, 1.0]})
 
     age_labels = ["18–39", "40–49", "50–59", "60–69", "70–79", "80+"]
-    with h5py.File(RESULTS_DIR / "age_stratified_mortality_results.mat", "r") as f:
-        mort_rate = np.array(f["tertile/mort_rate"]).T
-        mort_n = np.array(f["tertile/mort_n"]).T
-        mort_d = np.array(f["tertile/mort_d"]).T
+    mort_rate, mort_n, mort_d = _load_age_tertile_mortality()
 
     x_pos = np.arange(len(age_labels))
     width = 0.25
@@ -432,18 +529,63 @@ def build_fig3(receipts: dict) -> None:
 # SI FIGURE 2: EMPIRICAL CDC-HR CROSSING (4 DBs) & WITHIN-HR NPE MORTALITY
 # ============================================================================
 
+def _load_cdc_vs_hr_summary(hc: pd.DataFrame):
+    mat_path = RESULTS_DIR / "cdc_vs_hr_results.mat"
+    if mat_path.is_file():
+        with h5py.File(mat_path, "r") as f:
+            return (
+                float(f["healthy/hr_opt"][()][0, 0]),
+                f["healthy/hr_opt_ci"][:].ravel(),
+                float(f["healthy/slope"][()][0, 0]),
+                float(f["healthy/intercept"][()][0, 0]),
+                float(f["healthy/r2_cdc_on_hr"][()][0, 0]),
+                np.array(f["code15_npe/hr_strata/mort_rate"]).T,
+                np.array(f["code15_npe/hr_strata/mort_n"]).T,
+                np.array(f["code15_npe/hr_strata/mort_dead"]).T,
+                int(f["code15_npe/n"][()][0, 0]),
+            )
+    hr_v = hc["HR"].to_numpy(dtype=float)
+    cdc_v = hc["CDC"].to_numpy(dtype=float)
+    b_slope, b_int = np.polyfit(hr_v, cdc_v, 1)
+    r2_val = float(np.corrcoef(hr_v, cdc_v)[0, 1] ** 2)
+    hr_opt = float((INV_E - b_int) / b_slope)
+    rng = np.random.default_rng(42)
+    n_h = len(hc)
+    boots = np.empty(5000, dtype=float)
+    for bi in range(5000):
+        idx = rng.integers(0, n_h, size=n_h)
+        s_b, i_b = np.polyfit(hr_v[idx], cdc_v[idx], 1)
+        boots[bi] = (INV_E - i_b) / s_b if s_b != 0 else np.nan
+    boots = boots[np.isfinite(boots)]
+    hr_ci = np.quantile(boots, [0.025, 0.975], method="hazen")
+
+    data = _load_code15_mortality_subjects()
+    npe = data[data["is_npe"]]
+    n_npe = int(len(npe))
+    dev_arr = npe["CDC_dev"].to_numpy()
+    hr_arr = npe["HR"].to_numpy()
+    dec_arr = npe["Deceased"].to_numpy(dtype=float)
+    q_npe = np.quantile(dev_arr, [1.0 / 3.0, 2.0 / 3.0], method="hazen")
+    hr_edges = [50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100]
+    mort_rate = np.full((10, 3), np.nan, dtype=float)
+    mort_n = np.zeros((10, 3), dtype=float)
+    mort_dead = np.zeros((10, 3), dtype=float)
+    t_masks = [dev_arr <= q_npe[0], (dev_arr > q_npe[0]) & (dev_arr <= q_npe[1]), dev_arr > q_npe[1]]
+    for hi in range(10):
+        m_hr = (hr_arr >= hr_edges[hi]) & (hr_arr < hr_edges[hi + 1])
+        for ti, m_t in enumerate(t_masks):
+            m = m_hr & m_t
+            nc = int(np.sum(m))
+            mort_n[hi, ti] = float(nc)
+            if nc >= 10:
+                mort_dead[hi, ti] = float(np.sum(dec_arr[m]))
+                mort_rate[hi, ti] = float(np.mean(dec_arr[m]))
+    return hr_opt, hr_ci, float(b_slope), float(b_int), r2_val, mort_rate, mort_n, mort_dead, n_npe
+
+
 def build_si_fig2() -> None:
     hc = pd.read_csv(RESULTS_DIR / "r1_hc_comparators.csv")
-    with h5py.File(RESULTS_DIR / "cdc_vs_hr_results.mat", "r") as f:
-        hr_opt = float(f["healthy/hr_opt"][()][0, 0])
-        hr_ci = f["healthy/hr_opt_ci"][:].ravel()
-        b_slope = float(f["healthy/slope"][()][0, 0])
-        b_int = float(f["healthy/intercept"][()][0, 0])
-        r2_val = float(f["healthy/r2_cdc_on_hr"][()][0, 0])
-        mort_rate = np.array(f["code15_npe/hr_strata/mort_rate"]).T   # (10, 3)
-        mort_n = np.array(f["code15_npe/hr_strata/mort_n"]).T         # (10, 3)
-        mort_dead = np.array(f["code15_npe/hr_strata/mort_dead"]).T   # (10, 3)
-        n_npe = int(f["code15_npe/n"][()][0, 0])
+    hr_opt, hr_ci, b_slope, b_int, r2_val, mort_rate, mort_n, mort_dead, n_npe = _load_cdc_vs_hr_summary(hc)
 
     fig_w, fig_h = cm_to_in(18.3), cm_to_in(8.4)
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(fig_w, fig_h))
