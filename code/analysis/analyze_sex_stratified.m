@@ -1,9 +1,8 @@
 function results = analyze_sex_stratified()
 % ANALYZE_SEX_STRATIFIED - Sex-stratified CDC aging trajectories
 %
-% Tests whether the core Figure 1 finding — healthy hearts converge on
-% 1/e while hearts with pathological ECG findings deviate with age — holds separately in
-% females and males.
+% Estimates cross-sectional age trends in CDC and electrical diastole
+% separately in females and males within each clinical group.
 %
 % Analyses:
 %   1. Descriptive statistics (N, mean CDC, mean ΔCDC) by Group × Sex
@@ -12,13 +11,10 @@ function results = analyze_sex_stratified()
 %   4. Sex × Age interaction within each clinical group (tests whether
 %      the age slope differs between sexes)
 %   5. One-sample t-tests: mean CDC vs 1/e by Group × Sex
-%   6. Cohen's d for sex differences in CDC and HR (quantifies the
-%      "CDC is sex-invariant, HR is not" finding)
+%   6. Cohen's d for CDC and heart rate by group (male minus female)
 %
-% This analysis uses the five-database hierarchical dataset (same as
-% Figure 1), not the CODE-15% cohort. The sex-stratified KM survival
-% curves (SI Fig 7) already demonstrate sex consistency in the mortality
-% analysis; this figure demonstrates it in the aging trajectory analysis.
+% Figure S1 uses the five-database sample from Figure 1.
+% The separate survival curves in Figure S4 use CODE-15%.
 %
 % Data source: hierarchical_results.mat (via analyze_hierarchical_model.m)
 % Output:      sex_stratified_results.mat
@@ -144,9 +140,7 @@ function results = analyze_sex_stratified()
     %% ================================================================
     %  5. SEX × AGE INTERACTION WITHIN EACH GROUP
     %  ================================================================
-    %  Tests whether the age slope differs between F and M within each
-    %  clinical group. A significant interaction means the sexes age at
-    %  different rates for that clinical tier.
+    %  Test whether the cross-sectional age slope differs by sex in each group.
 
     fprintf('\n--- Sex x Age interaction tests (within group) ---\n');
 
@@ -210,8 +204,7 @@ function results = analyze_sex_stratified()
     %% ================================================================
     %  7. COHEN'S d: SEX DIFFERENCES IN CDC vs HR
     %  ================================================================
-    %  Demonstrates "CDC is sex-invariant, HR is not": the ratio is
-    %  preserved across sexes while the underlying rate differs.
+    %  Standardize the difference of means using the pooled standard deviation.
 
     fprintf('\n--- Cohen''s d for sex differences (within group) ---\n');
     fprintf('%-22s  %10s  %10s\n', 'Group', 'd(CDC)', 'd(HR)');
@@ -233,9 +226,7 @@ function results = analyze_sex_stratified()
         fprintf('%-22s  %+10.3f  %+10.3f\n', group_labels{gi}, d_cdc, d_hr);
     end
 
-    fprintf('\n  Interpretation: |d(CDC)| << |d(HR)| confirms that the\n');
-    fprintf('  ratio is preserved across sexes while the underlying\n');
-    fprintf('  heart rate differs — the components shift together.\n');
+    fprintf('\n  Positive d indicates a higher mean in males. Negative d indicates a higher mean in females.\n');
 
     %% ================================================================
     %  8. HIERARCHICAL MODEL: SEX-RELATED TERMS

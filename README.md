@@ -10,7 +10,7 @@ The seven source databases serve different purposes. The groups below overlap. C
 |---|---|
 | Cross-sectional aging | 20,129 participants from LUDB, Fantasia, PTB Diagnostic, PTB-XL and Autonomic Aging. The 1,177 healthy controls include two people under 18. |
 | Clinical comparison | PTB-XL contributes 8,697 people with a non-pathological ECG label and 9,996 with a pathological label. The analysis pools retained beats across recordings per person and takes the first retained label. A sensitivity analysis excludes all 384 people with mixed labels in the exported beats. |
-| Fiducials | The waveform annotation table has 19,249 rows including QTDB. After eligibility and completeness checks, the three-database QT/RR and JT/RR comparisons use 18,995 and 18,892 observations respectively. The expert healthy QT comparison uses 31 LUDB and 46 PTB participants under its own inclusion criteria. Manual healthy JT uses only the 31 LUDB participants. |
+| Fiducials | The waveform annotation table has 19,249 rows including QTDB. The QT/RR correlation uses 18,995 participants with complete QT/RR and QR measurements in LUDB, PTB and PTB-XL. The JT/RR correlation uses 18,892 with complete JT/RR and QRS measurements in LUDB and PTB-XL. The expert healthy QT comparison uses 31 LUDB and 46 PTB participants under its own inclusion criteria. Manual healthy JT uses only the 31 LUDB participants. |
 | CODE-15% | 345,779 exams from 233,770 people. Baseline survival analysis uses 214,176 patients with 7,158 deaths. The adult age strata in Figure 2a cover 210,719 patients with 7,142 deaths. |
 | Repeat visits | 128,732 eligible exams from 46,176 people with 2–36 retained visits. Whole-year ages order the observations. Dates of repeat exams are unavailable. |
 
@@ -82,7 +82,7 @@ The extractor writes `results/r1_code15_all_345779_exams.csv`. The CODE-15% mode
 
 ## Citation and license
 
-Cite the specific dataset version used and record the code commit. The [independent Python implementation](https://github.com/VAIBHAV-BHASKAR/cardiac-duty-cycle) by Vaibhav Bhaskar covers the baseline pipeline. The extension scripts described here live in this repository.
+Cite the specific dataset version used and record the code commit. The [independent Python implementation](https://github.com/VAIBHAV-BHASKAR/cardiac-duty-cycle) by Vaibhav Bhaskar covers the baseline analysis of the preprocessed data. The extension scripts described here live in this repository.
 
 [MIT code license](LICENSE) · [Dataset and version-specific terms](https://doi.org/10.5281/zenodo.19246122)
 

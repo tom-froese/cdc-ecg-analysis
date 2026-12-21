@@ -1,7 +1,6 @@
-% REPRODUCE_PAPER - One-command reproduction of all analyses, figures, and tables
-%
-% Reproduces every result in:
-%   Froese, T. et al. (under review).
+% REPRODUCE_PAPER - Run the MATLAB baseline analyses and figures.
+% For the full workflow, follow the README, including Python extensions
+% and the separate raw-data validation for Figure S5.
 %
 % Prerequisites:
 %   1. Run setup.m once to add all project paths.
@@ -14,7 +13,7 @@
 %
 % Output:
 %   results/*.mat              — analysis results
-%   results/figures/*.pdf/png  — all main and supplementary figures
+%   results/figures/*.pdf/png  — baseline figures except S5
 %
 % Runtime: ~10–30 minutes depending on hardware (the CODE-15% analyses
 % are the bottleneck due to n = 214,176 patients).
@@ -26,7 +25,7 @@ run(setup_script);
 
 fprintf('\n');
 fprintf('============================================================\n');
-fprintf('CDC-ECG ANALYSIS — REPRODUCING MANUSCRIPT ANALYSES & FIGURES\n');
+fprintf('CDC-ECG ANALYSIS — REPRODUCING MATLAB BASELINE ANALYSES & FIGURES\n');
 fprintf('============================================================\n\n');
 
 paths = config();
@@ -56,7 +55,7 @@ if ~isempty(missing)
     error('Cannot reproduce paper without preprocessed data.');
 end
 
-fprintf('All preprocessed CSV files found.\n\n');
+fprintf('All eight baseline CSV files found.\n\n');
 
 %% ---- STEP 1: Run all analyses ----
 % Each analysis loads its required CSVs and saves a .mat results file.
@@ -84,7 +83,7 @@ analyze_code15();
 fprintf('\n[6/7] Age-stratified mortality analysis (CODE-15%%)...\n');
 analyze_age_stratified_mortality();
 
-fprintf('\n[7/7] Survival curves and sex-stratified analyses (CODE-15%%)...\n');
+fprintf('\n[7/7] Survival curves (CODE-15%%) and sex-stratified aging (five databases)...\n');
 analyze_survival_curves();
 analyze_sex_stratified();
 
@@ -131,7 +130,7 @@ plot_SI_Fig8();
 %% ---- Done ----
 
 fprintf('\n============================================================\n');
-fprintf('REPRODUCTION COMPLETE\n');
+fprintf('MATLAB BASELINE COMPLETE. See README for Python extensions.\n');
 fprintf('============================================================\n');
 fprintf('Results : %s\n', paths.results);
 fprintf('Figures : %s\n', paths.figures);
