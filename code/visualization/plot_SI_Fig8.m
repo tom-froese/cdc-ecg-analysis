@@ -54,7 +54,7 @@ function plot_SI_Fig8()
     fig = figure('Color', 'w', 'Units', 'centimeters', ...
         'Position', [2 2 fig_w_cm fig_h_cm]);
 
-    % Font sizes (Nature minimum: 5 pt)
+    % Font sizes
     ax_fs    = 7;    % tick labels
     lab_fs   = 8;    % axis labels
     title_fs = 8;    % panel titles
@@ -65,8 +65,8 @@ function plot_SI_Fig8()
     dot_size  = 2;
     alpha_dot = 0.04;
 
-    % Shared age limits
-    age_lim = [15 97];
+    % Include the complete cohort. Limit each fit to the ages in its group.
+    age_lim = [15 103];
 
     %% ================================================================
     %  PANEL (a): ΔCDC distribution
@@ -100,7 +100,7 @@ function plot_SI_Fig8()
     plot(mode_pe_d * [1 1], [0 yl(2)], '--', ...
          'Color', col_pe * 0.7, 'LineWidth', 1.0);
 
-    xlabel('\DeltaCDC from optimal (1/\ite\rm \approx 0.368)', 'FontSize', lab_fs);
+    xlabel('\DeltaCDC from 1/\ite\rm \approx 0.368', 'FontSize', lab_fs);
     ylabel('Density', 'FontSize', lab_fs);
     t1 = title(sprintf('CODE-15%%: clinical ECG patients (N = %s)', format_comma(n_total)), ...
           'FontSize', title_fs, 'FontWeight', 'bold');
@@ -147,7 +147,7 @@ function plot_SI_Fig8()
 
         % OLS trend line with CI
         mdl = fitlm(all_data.Age(idx), all_data.dCDC(idx));
-        xfit = linspace(age_lim(1), age_lim(2), 300);
+        xfit = linspace(min(all_data.Age(idx)), max(all_data.Age(idx)), 300);
         [yfit, ci] = predict(mdl, xfit', 'Alpha', 0.05);
 
         fill([xfit fliplr(xfit)], [ci(:,1)' fliplr(ci(:,2)')], colors(g,:), ...
@@ -160,10 +160,9 @@ function plot_SI_Fig8()
 
     % Reference line
     yline(0, 'k--', 'LineWidth', 1.0, 'HandleVisibility', 'off');
-    text(age_lim(2) - 1, -0.008, 'Optimal (1/\ite\rm)', ...
+    text(age_lim(2) - 1, -0.008, '1/\ite\rm', ...
         'FontSize', ax_fs, 'Color', [0.3 0.3 0.3], ...
         'HorizontalAlignment', 'right', 'VerticalAlignment', 'top', ...
-        'BackgroundColor', [1 1 1 0.8], 'EdgeColor', [0.7 0.7 0.7], ...
         'Margin', 2);
 
     xlabel('Age (years)', 'FontSize', lab_fs);
@@ -175,7 +174,7 @@ function plot_SI_Fig8()
         'Location', 'northwest', 'FontSize', leg_fs, 'Box', 'off');
 
     xlim(age_lim);
-    ylim([-0.15 0.28]);
+    ylim([-0.19 0.32]);
     set(ax2, 'FontSize', ax_fs, 'LineWidth', 0.5, ...
         'TickDir', 'out', 'TickLength', [0.02 0.02]);
 
@@ -196,7 +195,7 @@ function plot_SI_Fig8()
         idx = masks{g};
 
         mdl = fitlm(all_data.Age(idx), all_data.RR(idx));
-        xfit = linspace(age_lim(1), age_lim(2), 300);
+        xfit = linspace(min(all_data.Age(idx)), max(all_data.Age(idx)), 300);
         [yfit, ci] = predict(mdl, xfit', 'Alpha', 0.05);
 
         fill([xfit fliplr(xfit)], [ci(:,1)' fliplr(ci(:,2)')], colors(g,:), ...
@@ -216,7 +215,7 @@ function plot_SI_Fig8()
         'Location', 'northeast', 'FontSize', leg_fs, 'Box', 'off');
 
     xlim(age_lim);
-    ylim([0.3 1.8]);   % cap at 1.8 s (>99.5th percentile; excludes 20 extreme outliers)
+    ylim([0.25 3.3]);
     set(ax3, 'FontSize', ax_fs, 'LineWidth', 0.5, ...
         'TickDir', 'out', 'TickLength', [0.02 0.02]);
 
@@ -261,10 +260,7 @@ function plot_SI_Fig8()
 
     save_large_figure(fig, out_pdf, out_png, out_fig, fig_w_cm, fig_h_cm);
 
-    fprintf('\nSupplementary Figure 8 saved:\n');
-    fprintf('  %s  (vector)\n', out_pdf);
-    fprintf('  %s  (raster, 300 dpi)\n', out_png);
-    fprintf('  %s  (editable)\n', out_fig);
+    fprintf('\nSupplementary Figure 8 saved.\n');
 
     %% ================================================================
     %  CONSOLE SUMMARY (for SI figure legend)

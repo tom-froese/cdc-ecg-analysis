@@ -1,22 +1,10 @@
 function plot_SI_Fig1()
-% PLOT_SI_FIG1 - Supplementary Figure 1: Sex-stratified CDC aging
-%   trajectories confirm 1/e convergence in both sexes
+% PLOT_SI_FIG1 - Supplementary Figure 1: Cardiac timing by sex
 %
-% Four-panel figure:
-%   a: ΔCDC vs Age — Female, all three clinical groups
-%   b: ΔCDC vs Age — Male, all three clinical groups
-%   c: Diastolic duration (ms) vs Age — Female, all groups
-%   d: Diastolic duration (ms) vs Age — Male, all groups
-%
-% Design rationale:
-%   The panels mirror the structure of Figure 1 (which shows ΔCDC and
-%   diastole vs Age pooled across sexes), split into female and male
-%   subpanels to demonstrate that the 1/e convergence pattern — and the
-%   diastolic compensation mechanism — hold in both sexes. Within each
-%   panel, all three clinical groups are overlaid, preserving the
-%   group-comparison structure of Fig. 1. This layout makes it visually
-%   immediate that the aging trajectories are consistent across sexes,
-%   which is the key claim for the reviewer.
+% Panels a and b show CDC minus 1/e, and panels c and d show estimated
+% electrical diastole, RR(1 - CDC), by age in females and males.
+% Display the complete sample and restrict each OLS line and confidence
+% band to the ages observed in that group and sex.
 %
 % Colour scheme matches Figure 1 (plot_Fig1.m):
 %   Blue    [0.20 0.55 0.85]  = Healthy Control
@@ -31,7 +19,6 @@ function plot_SI_Fig1()
 % Tom Froese, OIST Embodied Cognitive Science Unit
 
     paths = config();
-    inv_e = 1 / exp(1);
 
     %% ================================================================
     %  LOAD PRECOMPUTED RESULTS
@@ -78,9 +65,10 @@ function plot_SI_Fig1()
     dot_size  = 2;
     alpha_dot = 0.06;
 
-    % Shared axis limits
-    age_lim   = [15 95];
-    dcdc_lim  = [-0.08 0.12];
+    % Shared limits include every observation plus space for labels.
+    age_lim   = [0 95];
+    dcdc_lim  = [-0.24 0.32];
+    dias_lim  = [0 1450];
 
     panel_labels = {'a', 'b', 'c', 'd'};
     ax = gobjects(4, 1);
@@ -100,10 +88,10 @@ function plot_SI_Fig1()
 
         % Scatter and OLS per group (back-to-front: PE, NPE, HC)
         h_lines = gobjects(3, 1);
-        xfit = linspace(age_lim(1), age_lim(2), 300)';
 
         for gi = [3, 2, 1]
             mask = sex_mask & (D.Group == groups{gi});
+            xfit = linspace(min(D.Age(mask)), max(D.Age(mask)), 300)';
 
             % Scatter
             alpha_g = alpha_dot;
@@ -129,9 +117,9 @@ function plot_SI_Fig1()
                 'Color', colors(gi, :), 'LineWidth', 1.8);
         end
 
-        % Optimal label
+        % Reference label
         if si == 1
-            text(age_lim(2) - 1, -0.004, 'Optimal (1/\ite\rm)', ...
+            text(age_lim(2) - 1, -0.008, '1/\ite\rm', ...
                 'FontSize', ax_fs, 'Color', [0.3 0.3 0.3], ...
                 'HorizontalAlignment', 'right', 'VerticalAlignment', 'top');
         end
@@ -160,15 +148,11 @@ function plot_SI_Fig1()
             slope = ols_dcdc(gi, si).slope;
             p_val = ols_dcdc(gi, si).p_slope;
 
-            if p_val < 0.001
-                p_str = '<0.001';
-            else
-                p_str = sprintf('%.3f', p_val);
-            end
+            p_str = format_p(p_val);
 
             y_pos = 0.97 - (gi - 1) * 0.045;
             text(0.02, y_pos, ...
-                sprintf('%+.5f/yr (\\itp\\rm=%s)', slope, p_str), ...
+                sprintf('%+.5f/yr (\\itp\\rm %s)', slope, p_str), ...
                 'Units', 'normalized', 'FontSize', ax_fs - 0.5, ...
                 'Color', colors(gi, :) * 0.7, ...
                 'HorizontalAlignment', 'left', 'VerticalAlignment', 'top');
@@ -192,10 +176,10 @@ function plot_SI_Fig1()
         sex_mask = (D.Sex == sexes{si});
 
         h_lines2 = gobjects(3, 1);
-        xfit = linspace(age_lim(1), age_lim(2), 300)';
 
         for gi = [3, 2, 1]
             mask = sex_mask & (D.Group == groups{gi});
+            xfit = linspace(min(D.Age(mask)), max(D.Age(mask)), 300)';
 
             alpha_g = alpha_dot;
             if gi == 1, alpha_g = alpha_dot * 2.5; end
@@ -215,8 +199,9 @@ function plot_SI_Fig1()
         end
 
         xlim(age_lim);
+        ylim(dias_lim);
         xlabel('Age (years)', 'FontSize', lab_fs);
-        ylabel('Diastolic duration (ms)', 'FontSize', lab_fs);
+        ylabel('Electrical diastole, RR(1 − CDC) (ms)', 'FontSize', lab_fs);
         title(sex_labels{si}, 'FontSize', title_fs, 'FontWeight', 'bold');
 
         set(ax(si + 2), 'FontSize', ax_fs, 'LineWidth', 0.5, ...
@@ -229,15 +214,11 @@ function plot_SI_Fig1()
             slope = ols_dias(gi, si).slope;
             p_val = ols_dias(gi, si).p_slope;
 
-            if p_val < 0.001
-                p_str = '<0.001';
-            else
-                p_str = sprintf('%.3f', p_val);
-            end
+            p_str = format_p(p_val);
 
             y_pos = 0.97 - (gi - 1) * 0.045;
             text(0.97, y_pos, ...
-                sprintf('%+.2f ms/yr (\\itp\\rm=%s)', slope, p_str), ...
+                sprintf('%+.2f ms/yr (\\itp\\rm %s)', slope, p_str), ...
                 'Units', 'normalized', 'FontSize', ax_fs - 0.5, ...
                 'Color', colors(gi, :) * 0.7, ...
                 'HorizontalAlignment', 'right', 'VerticalAlignment', 'top');
@@ -349,6 +330,15 @@ function save_large_figure(fig, out_pdf, out_png, out_fig, w_cm, h_cm)
 
     % FIG — skip for large figures
     fprintf('  Skipped: %s (too many graphic objects for .fig format)\n', out_fig);
+end
+
+
+function s = format_p(p)
+    if p < 0.001
+        s = '< 0.001';
+    else
+        s = sprintf('= %.3f', p);
+    end
 end
 
 
